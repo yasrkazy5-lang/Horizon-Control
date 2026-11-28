@@ -163,7 +163,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
     .mc-slot { width:54px; height:54px; display:flex; align-items:center; justify-content:center; position:relative; background:#8b8b8b; border:2px solid #373737; box-shadow:inset 2px 2px #c6c6c6,inset -2px -2px #555; }
     .mc-slot img { width:34px; height:34px; object-fit:contain; image-rendering:pixelated; }
     .mc-slot.empty-slot:after { content:""; width:22px; height:22px; border:2px solid rgba(255,255,255,.12); border-radius:3px; }
-    .slot-grid { display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); gap:5px; }
+    .slot-grid { display:grid; direction:ltr; grid-template-columns:repeat(9,minmax(0,1fr)); gap:5px; }
+    .equipment { direction:ltr; }
     .slot-grid .mc-slot { width:100%; height:auto; aspect-ratio:1; min-width:0; }
     .slot-grid .mc-slot img { width:70%; height:70%; }
     .inventory-caption { color:#77878e; font-size:12px; margin:0 0 9px; }
@@ -604,7 +605,8 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
         response.resume();
         if (redirects >= 5) return reject(new Error('Too many texture redirects'));
         const next = new URL(response.headers.location, url);
-        if (!['mcasset.cloud','www.mcasset.cloud','github.com','raw.githubusercontent.com','objects.githubusercontent.com'].includes(next.hostname)) {
+        if (!(next.hostname === 'mcasset.cloud' || next.hostname.endsWith('.mcasset.cloud') ||
+              ['github.com','raw.githubusercontent.com','objects.githubusercontent.com'].includes(next.hostname))) {
           return reject(new Error('Untrusted texture redirect'));
         }
         return resolve(fetchTexture(next.toString(), redirects + 1));
@@ -629,14 +631,18 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
     upstream.setTimeout(12000, () => upstream.destroy(new Error('Texture request timed out')));
     upstream.on('error', reject);
   });
-  fetchTexture('https://mcasset.cloud/26.3/assets/minecraft/textures/' + cacheKey + '.png')
+  const assetUrl = 'https://mcasset.cloud/26.3/assets/minecraft/textures/' + cacheKey + '.png';
+  fetchTexture(assetUrl)
     .then(image => {
       minecraftAssetCache.set(cacheKey, image);
       res.set('Content-Type', 'image/png');
       res.set('Cache-Control', 'public, max-age=86400');
       res.end(image);
     })
-    .catch(() => { if (!res.headersSent) res.status(502).end(); });
+    .catch(error => {
+      console.error('[Minecraft texture]', cacheKey, error.message);
+      if (!res.headersSent) res.status(502).end();
+    });
 });
 
 app.get('/', (_req, res) => {
