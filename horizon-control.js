@@ -547,7 +547,7 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
     res.set('Cache-Control', 'public, max-age=86400');
     return res.end(cached);
   }
-  const remoteUrl = 'https://mcasset.cloud/1.21.4/assets/minecraft/textures/' + cacheKey + '.png';
+  const remoteUrl = 'https://mcasset.cloud/26.3/assets/minecraft/textures/' + cacheKey + '.png';
   const upstream = https.get(remoteUrl, {
     headers: { 'User-Agent': 'Horizon-Control/1.0', 'Accept': 'image/png,image/*' }
   }, response => {
