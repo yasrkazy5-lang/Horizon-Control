@@ -3912,7 +3912,7 @@ server.listen(WEB.port, WEB.host, () => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Horizon Control</title>
 <style>
-/* Starling-only interface: legacy fleet panels are temporarily retired during migration. */
+
 main > section:not(:first-of-type), .tabs { display:none !important; }
 :root { --bg:#0b0f14; --bg2:#10161d; --card:#151c25; --card2:#1c2530; --text:#e9eef4; --muted:#8795a5; --ok:#35d07f; --bad:#ff5a5f; --warn:#ffb020; --accent:#5aa2ff; --accent2:#7c5cff; --line:#263241; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
