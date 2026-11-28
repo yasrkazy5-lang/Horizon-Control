@@ -324,33 +324,39 @@ const STUDIO_HTML = String.raw`<!doctype html>
       const status = unwrap(payload.status || {});
       const state = unwrap(payload.state || {});
       const inv = unwrap(payload.inventory || {});
-      const player = first(state,['player']) || first(status,['player']) || {};
+      const statePlayer = first(state,['player']) || {};
+      const player = Object.keys(statePlayer).length ? statePlayer : (first(status,['player']) || {});
       const world = first(state,['world']) || {};
       const server = first(status,['server']) || first(state,['server']) || {};
       const pos = first(player,['position','pos']) || first(state,['position','pos']);
-      show('player-name', first(player,['name','username','profile_name']) || first(state,['player_name','username']) || 'الاسم غير متاح من Starling');
-      show('player-state', first(state,['screen']) || first(status,['screen']) || 'متصل باللعبة');
-      show('world-name', first(world,['name','world_name']) || first(state,['world_name']) || 'عالم مفتوح');
+      show('player-name', first(player,['name','username','profile_name']) || first(state,['player_name','username']) || 'اسم اللاعب غير متاح في رد Starling');
+      show('player-state', first(state,['screen']) || first(status,['screen']) || 'حالة اللعبة متاحة');
+      show('world-name', first(world,['name','world_name']) || first(state,['world_name','level_name']) || 'اسم العالم غير متاح');
       const px = pos ? (pos.x ?? pos[0] ?? '—') : '—';
       const py = pos ? (pos.y ?? pos[1] ?? '—') : '—';
       const pz = pos ? (pos.z ?? pos[2] ?? '—') : '—';
       show('world-position', 'X: ' + px + ' | Y: ' + py + ' | Z: ' + pz);
-      const health = first(player,['health']);
-      const maxHealth = first(player,['max_health','maxHealth']);
-      show('player-vitals', health == null ? '— / — ♥' : health + ' / ' + (maxHealth ?? '—') + ' ♥');
-      show('player-food', 'الجوع: ' + (first(player,['food','food_level']) ?? '—'));
+      const statusPlayer = first(status,['player']) || {};
+      const health = first(player,['health']) ?? first(statusPlayer,['health']);
+      const maxHealth = first(player,['max_health','maxHealth']) ?? first(statusPlayer,['max_health','maxHealth']);
+      const food = first(player,['food','food_level']) ?? first(statusPlayer,['food','food_level']);
+      show('player-vitals', health == null ? 'غير متاح' : health + ' / ' + (maxHealth ?? 'غير معروف') + ' ♥');
+      show('player-food', 'الجوع: ' + (food ?? 'غير متاح'));
       show('server-name', first(server,['name','motd']) || (server && server.address ? 'متصل' : 'غير متصل'));
       show('server-address', first(server,['address','host']) || 'لا يوجد عنوان سيرفر');
       show('game-fps', (first(status,['fps']) ?? '—') + ' FPS');
       show('game-screen', 'الشاشة: ' + (first(status,['screen']) || first(state,['screen']) || '—'));
-      show('world-dimension', first(state,['dimension']) || first(status,['dimension']) || '—');
-      show('world-time', 'وقت العالم: ' + (first(state,['day_time']) ?? first(status,['day_time']) ?? '—'));
+      show('world-dimension', first(status,['dimension']) || first(state,['dimension']) || '—');
+      show('world-time', 'وقت العالم: ' + (first(status,['day_time']) ?? first(state,['day_time']) ?? '—'));
       const hotbar = first(inv,['hotbar','quickbar']) || [];
-      const main = first(inv,['main','inventory','items','slots']) || [];
+      const main = first(inv,['main','main_inventory','inventory','items','slots']) || [];
       renderGrid('player-hotbar', hotbar, 9, 'Hotbar');
       renderGrid('player-inventory', main, 27, 'Inventory');
       renderEquipment(inv,status);
-      show('inventory-state', 'تم جلب بيانات الإنفنتوري من Starling. بعض الخانات قد تظل فارغة إذا لم يرسل Starling عناصرها.');
+      const hasInventory = payload.inventory != null && typeof inv === 'object';
+      show('inventory-state', hasInventory
+        ? 'وصل رد inventory من Starling؛ الخانات المعروضة مبنية على العناصر الموجودة في الرد.'
+        : 'تعذر جلب inventory من Starling؛ الخانات غير مؤكدة.');
     };
     let polling = false;
     async function refreshStarling() {
@@ -360,8 +366,11 @@ const STUDIO_HTML = String.raw`<!doctype html>
         const response = await fetch('/api/starling/overview', {cache:'no-store'});
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.error || 'تعذر قراءة بيانات Starling');
-        $('connection-dot').style.background = '#2eaa69';
-        show('connection-label','Starling متصل — تحديث مباشر');
+        const partial = Array.isArray(payload.warnings) && payload.warnings.length > 0;
+        $('connection-dot').style.background = partial ? '#d49a32' : '#2eaa69';
+        show('connection-label', partial
+          ? 'Starling متصل جزئيًا — ' + payload.warnings.join(' | ')
+          : 'Starling متصل — تحديث مباشر');
         renderOverview(payload);
       } catch (error) {
         $('connection-dot').style.background = '#d05a55';
@@ -541,7 +550,18 @@ app.get('/api/starling/overview', async (_req, res) => {
   if (!output.status && !output.state && !output.inventory) {
     return res.status(503).json({ ok:false, error:errors.join(' | ') || 'Starling غير متاح' });
   }
-  res.json({ ok:true, ...output, warnings:errors });
+  res.json({
+    ok:true,
+    ...output,
+    partial: errors.length > 0,
+    available: {
+      status: output.status != null,
+      state: output.state != null,
+      inventory: output.inventory != null
+    },
+    warnings:errors,
+    updated_at: new Date().toISOString()
+  });
 });
 
 io.on('connection', socket => {
