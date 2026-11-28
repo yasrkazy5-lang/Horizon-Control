@@ -227,7 +227,20 @@ class StarlingBotAdapter {
       case 'collect': {
         const radius = args.radius === undefined ? 8 : num(args.radius, 'radius');
         if (radius <= 0 || radius > 32) throw new Error('نطاق الجمع يجب أن يكون بين 0 و32');
-        return this.control.request('collect ' + radius);
+        const before = await this.control.status();
+        const screen = String(before.screen || '').toLowerCase();
+        const paused = before.paused === true || (before.debug && before.debug.pause_menu === true)
+          || ['paused', 'options', 'inventory', 'container', 'menu'].includes(screen);
+        let closedMenu = false;
+        if (screen && screen !== 'playing' && screen !== 'game') {
+          await this.control.request('close');
+          closedMenu = true;
+        }
+        if (paused) await this.control.request('resume');
+        const nearby = await this.control.request('entities ' + radius + ' item');
+        const collection = await this.control.request('collect ' + radius);
+        const after = await this.control.inventory();
+        return { ok: true, radius, resumed: paused, closedMenu, nearby, collection, inventoryAfter: after };
       }
       case 'entities': {
         const radius = args.radius === undefined ? 32 : num(args.radius, 'radius');
@@ -300,7 +313,47 @@ function loginPage(err) {
     'form{background:#151c25;border:1px solid #263241;border-radius:18px;padding:24px;width:min(340px,92vw);display:grid;gap:12px;text-align:center}' +
     'h1{margin:0;font-size:18px}input{padding:12px;border-radius:10px;border:1px solid #263241;background:#1c2530;color:#e9eef4;font-size:15px;text-align:center}' +
     'button{padding:12px;border:0;border-radius:10px;background:linear-gradient(135deg,#5aa2ff,#7c5cff);color:#fff;font-size:15px;font-weight:700;cursor:pointer}' +
-    '.e{color:#ff5a5f;font-size:13px}</style></head><body>' +
+    '.e{color:#ff5a5f;font-size:13px} 
+.horizon-panel { overflow:hidden; background:linear-gradient(145deg,#172434,#111923 68%); border-color:#2b4058; }
+.horizon-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
+.horizon-heading h2 { margin:2px 0 0; color:#eef5ff; font-size:18px; }
+.eyebrow { color:#7eb7ff; font-size:10px; font-weight:800; letter-spacing:1.5px; direction:ltr; text-align:right; }
+.horizon-vitals { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+.vital-card { min-width:0; padding:12px; border-radius:15px; background:rgba(5,11,18,.55); border:1px solid #2a3b50; }
+.vital-title { color:#aebdd0; font-size:12px; font-weight:700; }
+.vital-value { margin-top:7px; min-height:25px; font-size:17px; letter-spacing:1px; white-space:nowrap; overflow:hidden; }
+#horizonHearts { color:#ff6575; }
+#horizonFoodIcons { color:#ffbd55; }
+.vital-sub { color:#dce7f5; font-size:12px; margin-top:4px; direction:ltr; text-align:right; }
+.vital-track { height:6px; background:#273342; border-radius:9px; overflow:hidden; margin-top:8px; }
+.vital-track i { display:block; height:100%; width:0; background:linear-gradient(90deg,#ff5368,#ff8a82); transition:width .25s; }
+.vital-track.food-track i { background:linear-gradient(90deg,#f59e0b,#fcd34d); }
+.horizon-readings { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:9px; }
+.horizon-readings > div { min-width:0; padding:9px 10px; background:rgba(5,11,18,.4); border:1px solid #26374a; border-radius:12px; }
+.horizon-readings span { display:block; color:#8fa2b8; font-size:11px; margin-bottom:3px; }
+.horizon-readings b { display:block; color:#e8f1fc; font-size:12px; overflow-wrap:anywhere; }
+#horizonPosition { direction:ltr; text-align:right; }
+.horizon-actions { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin-top:10px; }
+.horizon-actions button { font-size:12px; min-width:0; }
+.horizon-divider { height:1px; background:#2a3a4d; margin:15px 0; }
+.control-layout { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:12px; }
+.control-title { color:#b8c9dd; font-size:13px; font-weight:800; margin-bottom:9px; text-align:center; }
+.joypad { display:grid; grid-template-columns:repeat(3,58px); grid-template-rows:repeat(3,52px); gap:6px; justify-content:center; }
+.joypad button { min-height:0; padding:0; font-size:22px; font-weight:800; color:#d9eaff; background:linear-gradient(145deg,#263a52,#172638); border:1px solid #3b5878; box-shadow:0 4px 10px #0005; }
+.joypad button:active { background:#416d9e; }
+.joypad .stop-key { color:#ff9aa2; background:#47232d; border-color:#75404b; font-size:17px; }
+.center { text-align:center; }
+.quick-actions { display:grid; gap:8px; align-content:center; }
+.quick-actions button { width:100%; }
+.quick-actions .collect-key { background:linear-gradient(135deg,#176d67,#164b59); border-color:#258d83; color:#e4fffa; font-weight:800; }
+.horizon-more { margin-top:14px; padding:11px 12px; border:1px solid #2a3b50; border-radius:13px; background:rgba(5,11,18,.3); }
+.horizon-more summary { color:#b9cce2; font-size:13px; font-weight:700; cursor:pointer; }
+.result-heading { display:flex; justify-content:space-between; align-items:center; margin-top:14px; color:#c7d7e9; font-size:12px; font-weight:700; }
+.result-heading small { color:#7f91a6; font-weight:400; }
+.horizon-output { white-space:pre-wrap; overflow-wrap:anywhere; max-height:220px; overflow:auto; background:#080e15; border:1px solid #243448; color:#b9c9dc; padding:11px; border-radius:12px; margin:7px 0 0; font:12px/1.6 ui-monospace,monospace; direction:ltr; text-align:left; }
+@media(max-width:390px) { .control-layout { grid-template-columns:1fr; } .quick-actions { grid-template-columns:1fr 1fr; } .horizon-actions { grid-template-columns:1fr 1fr; } .joypad { grid-template-columns:repeat(3,62px); grid-template-rows:repeat(3,54px); } }
+
+</style></head><body>' +
     '<form method="POST" action="/login"><h1>🧭 Horizon Control</h1>' +
     (err ? '<div class="e">' + err + '</div>' : '') +
     '<input type="password" name="password" placeholder="كلمة السر" autofocus><button type="submit">دخول</button></form></body></html>';
@@ -4083,47 +4136,76 @@ button.small { min-height:34px; }
 </header>
 <div id="toast"></div>
 <main>
-<section class="card">
-  <h2>Starling / Horizon Control</h2>
-  <div class="hint">وضع التشغيل الحالي: جلسة Starling واحدة. تم إيقاف نظام الأسطول القديم وعدم تشغيل Mineflayer.</div>
-  <div class="hint" id="horizonState">لم يتم فحص اتصال Starling بعد</div>
-  <div class="grid2" style="margin-top:8px">
-    <button type="button" id="horizonCheck">فحص Starling</button>
-    <button type="button" id="horizonStateBtn">قراءة حالة اللاعب</button>
-    <button type="button" id="horizonSnapshotBtn">قراءة الحالة والمخزون</button>
-    <button type="button" id="horizonMoveBtn">المشي للأمام</button>
-    <button type="button" id="horizonBackBtn">المشي للخلف</button>
-    <button type="button" id="horizonLeftBtn">المشي لليسار</button>
-    <button type="button" id="horizonRightBtn">المشي لليمين</button>
-    <button type="button" id="horizonStopBtn">إيقاف الحركة</button>
+<section class="card horizon-panel">
+  <div class="horizon-heading">
+    <div><div class="eyebrow">STARLING GAME SESSION</div><h2>لوحة التحكم المباشر</h2></div>
+    <span class="badge warn" id="horizonConnectionBadge">غير مفحوص</span>
   </div>
-  <div class="grid2" style="margin-top:8px">
-    <input id="horizonAddress" type="text" placeholder="عنوان السيرفر مثل play.example.net:25565">
-    <input id="horizonUsername" type="text" placeholder="اسم اللاعب (اختياري)">
+  <div class="horizon-vitals">
+    <div class="vital-card">
+      <div class="vital-title">❤️ الصحة</div>
+      <div class="vital-value" id="horizonHearts">♡ ♡ ♡ ♡ ♡ ♡ ♡ ♡ ♡ ♡</div>
+      <div class="vital-sub" id="horizonHealthText">-- / --</div>
+      <div class="vital-track"><i id="horizonHealthBar"></i></div>
+    </div>
+    <div class="vital-card">
+      <div class="vital-title">🍗 الجوع</div>
+      <div class="vital-value" id="horizonFoodIcons">· · · · · · · · · ·</div>
+      <div class="vital-sub" id="horizonFoodText">-- / 20</div>
+      <div class="vital-track food-track"><i id="horizonFoodBar"></i></div>
+    </div>
   </div>
-  <div class="grid2" style="margin-top:8px">
-    <button type="button" id="horizonConnectBtn">اتصال Starling بالسيرفر</button>
-    <button type="button" id="horizonDisconnectBtn">فصل Starling عن السيرفر</button>
+  <div class="horizon-readings">
+    <div><span>الإحداثيات</span><b id="horizonPosition">--, --, --</b></div>
+    <div><span>العالم</span><b id="horizonWorld">غير معروف</b></div>
+    <div><span>حالة اللعبة</span><b id="horizonScreen">لم تتم القراءة</b></div>
+    <div><span>الغرض باليد</span><b id="horizonHeld">--</b></div>
   </div>
-  <div class="grid2" style="margin-top:8px">
-    <button type="button" id="horizonRespawnBtn">إعادة إحياء اللاعب</button>
+  <div class="horizon-actions">
+    <button type="button" id="horizonCheck" class="primary">فحص الاتصال</button>
+    <button type="button" id="horizonStateBtn">تحديث القراءات</button>
+    <button type="button" id="horizonSnapshotBtn">قراءة الحقيبة والحالة</button>
   </div>
-  <div class="grid2" style="margin-top:8px">
-    <input id="horizonSlot" type="text" maxlength="16" placeholder="رقم الخانة 1-9 أو اسم الغرض">
-    <button type="button" id="horizonSelectBtn">اختيار الغرض</button>
+  <div class="horizon-divider"></div>
+  <div class="control-layout">
+    <div>
+      <div class="control-title">التحكم في الحركة</div>
+      <div class="joypad">
+        <span></span><button type="button" id="horizonMoveBtn" aria-label="للأمام">▲</button><span></span>
+        <button type="button" id="horizonLeftBtn" aria-label="لليسار">◀</button><button type="button" id="horizonStopBtn" class="stop-key" aria-label="إيقاف">■</button><button type="button" id="horizonRightBtn" aria-label="لليمين">▶</button>
+        <span></span><button type="button" id="horizonBackBtn" aria-label="للخلف">▼</button><span></span>
+      </div>
+      <div class="hint center">كل ضغطة تحرك اللاعب لمدة ثانية</div>
+    </div>
+    <div class="quick-actions">
+      <div class="control-title">أوامر سريعة</div>
+      <button type="button" id="horizonCollectBtn" class="collect-key">✦ جمع الأغراض القريبة</button>
+      <button type="button" id="horizonEntitiesBtn">⌖ فحص الكيانات القريبة</button>
+      <button type="button" id="horizonUseBtn">استخدام الغرض الحالي</button>
+      <button type="button" id="horizonRespawnBtn">إعادة إحياء اللاعب</button>
+    </div>
   </div>
-  <div class="grid2" style="margin-top:8px">
-    <button type="button" id="horizonUseBtn">استخدام الغرض الحالي</button>
-    <button type="button" id="horizonCollectBtn">جمع العناصر القريبة</button>
-  </div>
-  <div class="grid2" style="margin-top:8px">
-    <button type="button" id="horizonEntitiesBtn">قراءة الكيانات القريبة</button>
-  </div>
-  <div class="grid2" style="margin-top:8px">
-    <input id="horizonCommand" type="text" placeholder="أمر Starling مثل: inventory أو move forward 2">
-    <button type="button" id="horizonSend">تنفيذ أمر</button>
-  </div>
-  <pre id="horizonOutput" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;background:#0b1118;padding:9px;border-radius:9px;margin:8px 0 0">جاهز</pre>
+  <details class="horizon-more">
+    <summary>الاتصال بالسيرفر والأدوات</summary>
+    <div class="grid2" style="margin-top:10px">
+      <input id="horizonAddress" type="text" placeholder="عنوان السيرفر مثل play.example.net:25565">
+      <input id="horizonUsername" type="text" placeholder="اسم اللاعب (اختياري)">
+    </div>
+    <div class="grid2" style="margin-top:8px">
+      <button type="button" id="horizonConnectBtn">اتصال Starling بالسيرفر</button>
+      <button type="button" id="horizonDisconnectBtn" class="danger">فصل Starling عن السيرفر</button>
+    </div>
+    <div class="grid2" style="margin-top:8px">
+      <input id="horizonSlot" type="text" maxlength="16" placeholder="رقم الخانة 1-9 أو اسم الغرض">
+      <button type="button" id="horizonSelectBtn">اختيار الغرض</button>
+    </div>
+    <div class="grid2" style="margin-top:8px">
+      <input id="horizonCommand" type="text" placeholder="أمر Starling مثل: inventory أو move forward 2">
+      <button type="button" id="horizonSend">تنفيذ أمر</button>
+    </div>
+  </details>
+  <div class="result-heading"><span>آخر نتيجة</span><small id="horizonResultTime">بانتظار أمر</small></div>
+  <pre id="horizonOutput" class="horizon-output">جاهز — افحص الاتصال لقراءة حالة اللاعب.</pre>
 </section>
 
 <section class="card pixcard" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
@@ -4471,18 +4553,49 @@ function $(id) { return document.getElementById(id); }
 
 function horizonShow(value) {
   $('horizonOutput').textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  $('horizonResultTime').textContent = new Date().toLocaleTimeString();
 }
-$('horizonCheck').onclick = function () {
-  $('horizonState').textContent = 'جاري فحص Starling...';
-  socket.emit('horizon:status');
-};
-$('horizonStateBtn').onclick = function () { socket.emit('horizon:state'); };
-$('horizonSnapshotBtn').onclick = function () { $('horizonState').textContent = 'جاري قراءة الحالة والمخزون...'; socket.emit('horizon:snapshot'); };
+function horizonRenderVitals(raw) {
+  if (!raw || typeof raw !== 'object') return;
+  var status = raw.status && typeof raw.status === 'object' ? raw.status : raw;
+  var player = status.player && typeof status.player === 'object' ? status.player : status;
+  var hp = Number(player.health !== undefined ? player.health : status.health);
+  var maxHp = Number(player.max_health || player.maxHealth || status.max_health || 20);
+  var food = Number(player.food !== undefined ? player.food : status.food);
+  var pos = player.position || status.pos || status.position;
+  if (Number.isFinite(hp)) {
+    var hearts = Math.max(0, Math.min(10, Math.ceil(hp / 2)));
+    $('horizonHearts').textContent = '❤ '.repeat(hearts) + '♡ '.repeat(10 - hearts);
+    $('horizonHealthText').textContent = hp + ' / ' + (Number.isFinite(maxHp) ? maxHp : 20);
+    $('horizonHealthBar').style.width = Math.max(0, Math.min(100, hp / (maxHp || 20) * 100)) + '%';
+  }
+  if (Number.isFinite(food)) {
+    var hunger = Math.max(0, Math.min(10, Math.ceil(food / 2)));
+    $('horizonFoodIcons').textContent = '🍗 '.repeat(hunger) + '· '.repeat(10 - hunger);
+    $('horizonFoodText').textContent = food + ' / 20';
+    $('horizonFoodBar').style.width = Math.max(0, Math.min(100, food / 20 * 100)) + '%';
+  }
+  if (pos) {
+    var coords = Array.isArray(pos) ? pos : [pos.x, pos.y, pos.z];
+    $('horizonPosition').textContent = coords.map(function(v){ return Number.isFinite(Number(v)) ? Number(v).toFixed(1) : '--'; }).join(', ');
+  }
+  var world = status.world || status.dimension || (status.state && status.state.world);
+  if (world) $('horizonWorld').textContent = String(world);
+  var screen = status.screen || (status.paused ? 'متوقف مؤقتًا' : 'داخل اللعبة');
+  if (screen) $('horizonScreen').textContent = String(screen) + (status.paused ? ' · متوقف' : '');
+  var held = status.held && (status.held.item || status.held.name);
+  if (held) $('horizonHeld').textContent = String(held) + (status.held.count ? ' ×' + status.held.count : '');
+  else if (status.held === null) $('horizonHeld').textContent = 'اليد فارغة';
+  $('horizonConnectionBadge').textContent = status.joined === false ? 'غير داخل عالم' : 'Starling يرد';
+  $('horizonConnectionBadge').className = 'badge ' + (status.joined === false ? 'warn' : 'ok');
+}
+$('horizonCheck').onclick = function () { $('horizonScreen').textContent = 'جاري الفحص...'; socket.emit('horizon:status'); };
+$('horizonStateBtn').onclick = function () { socket.emit('horizon:state'); socket.emit('horizon:status'); };
+$('horizonSnapshotBtn').onclick = function () { $('horizonScreen').textContent = 'جاري قراءة الحالة...'; socket.emit('horizon:snapshot'); };
 $('horizonConnectBtn').onclick = function () {
   var address = $('horizonAddress').value.trim();
   var username = $('horizonUsername').value.trim();
   if (!address) return toast('اكتب عنوان السيرفر أولاً');
-  $('horizonState').textContent = 'جاري إرسال طلب الاتصال إلى Starling...';
   socket.emit('horizon:connect', { address: address, username: username });
 };
 $('horizonDisconnectBtn').onclick = function () {
@@ -4496,11 +4609,13 @@ $('horizonSelectBtn').onclick = function () {
   socket.emit('horizon:action', { action: 'select', args: { slot: slot } });
 };
 $('horizonUseBtn').onclick = function () { socket.emit('horizon:action', { action: 'use-item', args: {} }); };
-$('horizonCollectBtn').onclick = function () { socket.emit('horizon:action', { action: 'collect', args: { radius: 8 } }); };
-$('horizonEntitiesBtn').onclick = function () { socket.emit('horizon:action', { action: 'entities', args: { radius: 32 } }); };
+$('horizonCollectBtn').onclick = function () {
+  $('horizonOutput').textContent = 'يفحص العناصر القريبة ثم يحاول جمعها...';
+  socket.emit('horizon:action', { action: 'collect', args: { radius: 8 } });
+};
+$('horizonEntitiesBtn').onclick = function () { socket.emit('horizon:action', { action: 'entities', args: { radius: 8, type: 'item' } }); };
 function horizonMove(direction) {
-  var seconds = 1;
-  socket.emit('horizon:action', { action: 'move', args: { direction: direction, seconds: seconds } });
+  socket.emit('horizon:action', { action: 'move', args: { direction: direction, seconds: 1 } });
 }
 $('horizonMoveBtn').onclick = function () { horizonMove('forward'); };
 $('horizonBackBtn').onclick = function () { horizonMove('back'); };
@@ -4513,8 +4628,20 @@ $('horizonSend').onclick = function () {
   socket.emit('horizon:command', command);
 };
 socket.on('horizon:result', function (d) {
-  if (d.error) { $('horizonState').textContent = 'خطأ: ' + d.error; horizonShow(d.error); return; }
-  $('horizonState').textContent = 'Starling متصل ويرد على الأوامر';
+  if (d.error) {
+    $('horizonConnectionBadge').textContent = 'يوجد خطأ';
+    $('horizonConnectionBadge').className = 'badge bad';
+    $('horizonScreen').textContent = d.error;
+    horizonShow(d.error);
+    return;
+  }
+  if (d.data) {
+    horizonRenderVitals(d.data);
+    if (d.data.status) horizonRenderVitals(d.data.status);
+    if (d.data.state && d.data.state.player) horizonRenderVitals(d.data.state);
+  }
+  $('horizonConnectionBadge').textContent = 'متصل';
+  $('horizonConnectionBadge').className = 'badge ok';
   horizonShow(d.data);
 });
 
