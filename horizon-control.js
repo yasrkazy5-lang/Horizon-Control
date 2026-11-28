@@ -219,6 +219,16 @@ const STUDIO_HTML = String.raw`<!doctype html>
     }
 
 
+    /* Keep hidden sections hidden even when their component has a display rule. */
+    [hidden]{display:none!important}
+    /* Small Minecraft item decorations at the workspace edges. */
+    .main{position:relative;isolation:isolate}
+    .main:before,.main:after{content:"";position:fixed;z-index:-1;width:58px;height:58px;opacity:.32;pointer-events:none;background:url('/assets/minecraft/rendered/grass_block.webp') center/contain no-repeat;image-rendering:pixelated;filter:drop-shadow(2px 3px 0 rgba(37,54,62,.18))}
+    .main:before{top:18px;right:18px}
+    .main:after{bottom:18px;left:18px;background-image:url('/assets/minecraft/rendered/diamond_pickaxe.webp')}
+    .control-panel:before{content:"⛏️";position:absolute;top:14px;left:18px;font-size:23px;opacity:.28;pointer-events:none}
+    .control-panel{position:relative}
+    @media(max-width:700px){.main:before,.main:after{width:38px;height:38px;opacity:.22}.main:before{top:8px;right:8px}.main:after{bottom:8px;left:8px}}
     .control-panel{padding:22px;border:2px solid rgba(255,255,255,.9);border-radius:13px;background:rgba(247,250,251,.55);max-width:900px}
     .control-intro{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:20px}
     .control-intro strong{font-size:17px}.control-intro span,.control-hint{font-size:12px;color:var(--muted)}
@@ -1018,10 +1028,11 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
 });
 
 const CONTROL_ACTIONS = Object.freeze({
-  forward: 'move forward 2',
-  back: 'move back 2',
-  left: 'move left 2',
-  right: 'move right 2',
+  forward: 'move forward',
+  back: 'move back',
+  /* Starling's left/right strafe mapping is inverted on this setup; swap it here. */
+  left: 'move right',
+  right: 'move left',
   'look-left': 'turn -15 0 --over 0.2',
   'look-right': 'turn 15 0 --over 0.2',
   'look-up': 'turn 0 -15 --over 0.2',
