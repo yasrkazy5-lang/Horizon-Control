@@ -597,52 +597,49 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
     res.set('Cache-Control', 'public, max-age=86400');
     return res.end(cached);
   }
-  const fetchTexture = (url, redirects = 0) => new Promise((resolve, reject) => {
-    const upstream = https.get(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0 Horizon-Control/1.0', 'Accept': 'image/png,image/*,*/*' }
-    }, response => {
-      if ([301,302,303,307,308].includes(response.statusCode) && response.headers.location) {
-        response.resume();
-        if (redirects >= 5) return reject(new Error('Too many texture redirects'));
-        const next = new URL(response.headers.location, url);
-        if (!(next.hostname === 'mcasset.cloud' || next.hostname.endsWith('.mcasset.cloud') ||
-              ['github.com','raw.githubusercontent.com','objects.githubusercontent.com'].includes(next.hostname))) {
-          return reject(new Error('Untrusted texture redirect'));
-        }
-        return resolve(fetchTexture(next.toString(), redirects + 1));
-      }
-      if (response.statusCode !== 200) {
-        response.resume();
-        return reject(new Error('Texture source HTTP ' + response.statusCode));
-      }
-      const chunks = [];
-      let total = 0;
-      response.on('data', chunk => {
-        total += chunk.length;
-        if (total > 1024 * 1024) {
-          response.destroy(new Error('Minecraft texture too large'));
-          return;
-        }
-        chunks.push(chunk);
+
+  // Project-crafting publishes the vanilla 26.3 sprites as raw static PNGs.
+  const assetPath = kind === 'item'
+    ? '/minecraft-auto-updated-textures-api/items/' + name + '.png'
+    : '/minecraft-auto-updated-textures-api/textures/block/' + name + '.png';
+  const remoteUrl = 'https://project-crafting.github.io' + assetPath;
+
+  https.get(remoteUrl, {
+    headers: { 'User-Agent': 'Horizon-Control/1.0', 'Accept': 'image/png' }
+  }, response => {
+    const contentType = String(response.headers['content-type'] || '').toLowerCase();
+    if (response.statusCode !== 200 || !contentType.includes('image/png')) {
+      response.resume();
+      return res.status(502).json({
+        error: 'Texture source did not return a PNG',
+        sourceStatus: response.statusCode || null,
+        sourceType: contentType || null,
+        asset: cacheKey
       });
-      response.on('end', () => resolve(Buffer.concat(chunks)));
-      response.on('error', reject);
+    }
+    const chunks = [];
+    let total = 0;
+    response.on('data', chunk => {
+      total += chunk.length;
+      if (total > 1024 * 1024) {
+        response.destroy(new Error('Minecraft texture too large'));
+        return;
+      }
+      chunks.push(chunk);
     });
-    upstream.setTimeout(12000, () => upstream.destroy(new Error('Texture request timed out')));
-    upstream.on('error', reject);
-  });
-  const assetUrl = 'https://mcasset.cloud/26.3/assets/minecraft/textures/' + cacheKey + '.png';
-  fetchTexture(assetUrl)
-    .then(image => {
+    response.on('end', () => {
+      const image = Buffer.concat(chunks);
+      if (image.length < 8 || image.subarray(0,8).toString('hex') !== '89504e470d0a1a0a') {
+        return res.status(502).json({error:'Texture source returned invalid PNG bytes',asset:cacheKey});
+      }
       minecraftAssetCache.set(cacheKey, image);
       res.set('Content-Type', 'image/png');
       res.set('Cache-Control', 'public, max-age=86400');
       res.end(image);
-    })
-    .catch(error => {
-      console.error('[Minecraft texture]', cacheKey, error.message);
-      if (!res.headersSent) res.status(502).end();
     });
+    response.on('error', () => { if (!res.headersSent) res.status(502).end(); });
+  }).setTimeout(12000, function(){ this.destroy(new Error('Texture request timed out')); })
+    .on('error', () => { if (!res.headersSent) res.status(502).json({error:'Texture source connection failed',asset:cacheKey}); });
 });
 
 app.get('/', (_req, res) => {
