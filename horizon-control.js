@@ -259,7 +259,14 @@ const STUDIO_HTML = String.raw`<!doctype html>
     });
     const $ = id => document.getElementById(id);
     const show = (id, value) => { if ($(id)) $(id).textContent = value == null || value === '' ? '—' : String(value); };
-    const unwrap = value => value && typeof value === 'object' && value.data && typeof value.data === 'object' ? value.data : value;
+    const unwrap = value => {
+      let current = value;
+      for (let i=0;i<4;i++) {
+        if (!current || typeof current !== 'object' || !current.data || typeof current.data !== 'object') break;
+        current = current.data;
+      }
+      return current;
+    };
     const first = (obj, keys) => {
       for (const key of keys) if (obj && obj[key] != null) return obj[key];
       return null;
@@ -273,8 +280,11 @@ const STUDIO_HTML = String.raw`<!doctype html>
       const slot = document.createElement('div');
       slot.className = 'mc-slot' + (stack ? '' : ' empty-slot');
       if (stack) {
-        const item = String(first(stack, ['item','id','name','item_id']) || '');
-        const count = Number(first(stack, ['count','amount','size']) || 1);
+        const rawItem = first(stack, ['item','id','name','item_id','identifier','type']);
+        const item = String(rawItem && typeof rawItem === 'object'
+          ? first(rawItem,['id','name','key','identifier']) || ''
+          : rawItem || '');
+        const count = Number(first(stack, ['count','amount','size','quantity']) || 1);
         const img = document.createElement('img');
         const clean = item.replace(/^minecraft:/,'').replace(/[^a-z0-9_./-]/gi,'');
         if (clean) {
@@ -308,13 +318,30 @@ const STUDIO_HTML = String.raw`<!doctype html>
       slot.setAttribute('aria-label', label || (stack ? 'عنصر' : 'خانة فارغة'));
       return slot;
     };
-    const renderGrid = (id, list, count, label) => {
+    const asEntries = value => {
+      if (Array.isArray(value)) return value;
+      if (value && typeof value === 'object') return Object.entries(value).map(([slot,stack]) =>
+        stack && typeof stack === 'object' ? { ...stack, slot: stack.slot ?? Number(slot) } : stack
+      );
+      return [];
+    };
+    const renderGrid = (id, list, count, label, slotOffset = 0) => {
       const root = $(id);
       if (!root) return;
       root.replaceChildren();
-      const entries = Array.isArray(list) ? list : [];
-      const bySlot = new Map(entries.map((v,i) => [Number(first(v,['slot','index','id']) ?? i),v]));
-      for (let i=0;i<count;i++) root.appendChild(createSlot(bySlot.get(i) || entries[i] || null, label + ' ' + (i+1)));
+      const entries = asEntries(list);
+      const bySlot = new Map();
+      entries.forEach((value,index) => {
+        if (!value) return;
+        const rawSlot = first(value,['slot','index','inventory_slot']);
+        const key = rawSlot == null ? index : Number(rawSlot);
+        bySlot.set(key, value);
+      });
+      for (let i=0;i<count;i++) {
+        const value = bySlot.has(i + slotOffset) ? bySlot.get(i + slotOffset)
+          : (slotOffset === 0 && bySlot.has(i) ? bySlot.get(i) : entries[i] || null);
+        root.appendChild(createSlot(value, label + ' ' + (i+1)));
+      }
     };
     const renderEquipment = (inv, status) => {
       const armor = first(inv,['armor','equipment','worn']) || {};
@@ -363,10 +390,26 @@ const STUDIO_HTML = String.raw`<!doctype html>
       show('game-screen', 'الشاشة: ' + (first(status,['screen']) || first(state,['screen']) || '—'));
       show('world-dimension', first(status,['dimension']) || first(state,['dimension']) || '—');
       show('world-time', 'وقت العالم: ' + (first(status,['day_time']) ?? first(state,['day_time']) ?? '—'));
-      const hotbar = first(inv,['hotbar','quickbar']) || [];
-      const main = first(inv,['main','main_inventory','inventory','items','slots']) || [];
-      renderGrid('player-hotbar', hotbar, 9, 'Hotbar');
-      renderGrid('player-inventory', main, 27, 'Inventory');
+      let hotbar = first(inv,['hotbar','quickbar','hot_bar']);
+      let main = first(inv,['main','main_inventory','storage','items','slots','contents','inventory']);
+      if (!hotbar && Array.isArray(main) && main.length >= 36) {
+        const all = main;
+        const slotOf = (entry,index) => Number(first(entry,['slot','index','inventory_slot']) ?? index);
+        hotbar = all.filter((entry,index) => entry && slotOf(entry,index) >= 0 && slotOf(entry,index) <= 8);
+        main = all.filter((entry,index) => entry && slotOf(entry,index) >= 9 && slotOf(entry,index) <= 35)
+          .map(entry => ({...entry, slot:Number(first(entry,['slot','index','inventory_slot'])) - 9}));
+      } else if (!hotbar && main && !Array.isArray(main) && typeof main === 'object') {
+        const entries = asEntries(main);
+        if (entries.some((entry,index) => Number(first(entry,['slot','index','inventory_slot']) ?? index) >= 9)) {
+          hotbar = entries.filter((entry,index) => Number(first(entry,['slot','index','inventory_slot']) ?? index) <= 8);
+          main = entries.filter((entry,index) => {
+            const n=Number(first(entry,['slot','index','inventory_slot']) ?? index);
+            return n>=9 && n<=35;
+          }).map(entry => ({...entry,slot:Number(first(entry,['slot','index','inventory_slot']))-9}));
+        }
+      }
+      renderGrid('player-hotbar', hotbar || [], 9, 'Hotbar');
+      renderGrid('player-inventory', main || [], 27, 'Inventory');
       renderEquipment(inv,status);
       const hasInventory = payload.inventory != null && typeof inv === 'object';
       show('inventory-state', hasInventory
@@ -547,36 +590,47 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
     res.set('Cache-Control', 'public, max-age=86400');
     return res.end(cached);
   }
-  const remoteUrl = 'https://mcasset.cloud/26.3/assets/minecraft/textures/' + cacheKey + '.png';
-  const upstream = https.get(remoteUrl, {
-    headers: { 'User-Agent': 'Horizon-Control/1.0', 'Accept': 'image/png,image/*' }
-  }, response => {
-    if (response.statusCode !== 200) {
-      response.resume();
-      return res.status(404).end();
-    }
-    const chunks = [];
-    let total = 0;
-    response.on('data', chunk => {
-      total += chunk.length;
-      if (total > 1024 * 1024) {
-        upstream.destroy(new Error('Minecraft texture too large'));
-        return;
+  const fetchTexture = (url, redirects = 0) => new Promise((resolve, reject) => {
+    const upstream = https.get(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 Horizon-Control/1.0', 'Accept': 'image/png,image/*,*/*' }
+    }, response => {
+      if ([301,302,303,307,308].includes(response.statusCode) && response.headers.location) {
+        response.resume();
+        if (redirects >= 5) return reject(new Error('Too many texture redirects'));
+        const next = new URL(response.headers.location, url);
+        if (!['mcasset.cloud','www.mcasset.cloud','github.com','raw.githubusercontent.com','objects.githubusercontent.com'].includes(next.hostname)) {
+          return reject(new Error('Untrusted texture redirect'));
+        }
+        return resolve(fetchTexture(next.toString(), redirects + 1));
       }
-      chunks.push(chunk);
+      if (response.statusCode !== 200) {
+        response.resume();
+        return reject(new Error('Texture source HTTP ' + response.statusCode));
+      }
+      const chunks = [];
+      let total = 0;
+      response.on('data', chunk => {
+        total += chunk.length;
+        if (total > 1024 * 1024) {
+          response.destroy(new Error('Minecraft texture too large'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on('end', () => resolve(Buffer.concat(chunks)));
+      response.on('error', reject);
     });
-    response.on('end', () => {
-      const image = Buffer.concat(chunks);
+    upstream.setTimeout(12000, () => upstream.destroy(new Error('Texture request timed out')));
+    upstream.on('error', reject);
+  });
+  fetchTexture('https://mcasset.cloud/26.3/assets/minecraft/textures/' + cacheKey + '.png')
+    .then(image => {
       minecraftAssetCache.set(cacheKey, image);
       res.set('Content-Type', 'image/png');
       res.set('Cache-Control', 'public, max-age=86400');
       res.end(image);
-    });
-  });
-  upstream.setTimeout(12000, () => upstream.destroy(new Error('Texture request timed out')));
-  upstream.on('error', () => {
-    if (!res.headersSent) res.status(502).end();
-  });
+    })
+    .catch(() => { if (!res.headersSent) res.status(502).end(); });
 });
 
 app.get('/', (_req, res) => {
