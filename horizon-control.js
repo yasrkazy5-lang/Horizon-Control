@@ -297,23 +297,18 @@ const STUDIO_HTML = String.raw`<!doctype html>
         const img = document.createElement('img');
         const clean = item.replace(/^minecraft:/,'').replace(/[^a-z0-9_./-]/gi,'');
         if (clean) {
-          let triedBlock = false;
           img.alt = item;
           img.loading = 'lazy';
           img.decoding = 'async';
           img.onerror = () => {
-            if (!triedBlock) {
-              triedBlock = true;
-              img.src = '/assets/minecraft/block/' + clean + '.png?v=26.3-r3';
-              return;
-            }
             img.remove();
             const fallback = document.createElement('span');
             fallback.textContent = clean.replaceAll('_',' ').slice(0,3).toUpperCase();
             fallback.style.cssText = 'font-size:9px;font-weight:800;color:#fff;text-shadow:1px 1px #333;text-align:center;line-height:1.1;max-width:90%;overflow-wrap:anywhere';
             slot.appendChild(fallback);
           };
-          img.src = '/assets/minecraft/item/' + clean + '.png?v=26.3-r3';
+          /* Never substitute block-face textures for inventory item sprites. */
+          img.src = '/assets/minecraft/item/' + clean + '.png?v=26.3-r4';
           slot.appendChild(img);
         }
         if (count > 1) {
