@@ -219,6 +219,32 @@ const STUDIO_HTML = String.raw`<!doctype html>
     }
 
 
+    .control-panel{padding:22px;border:2px solid rgba(255,255,255,.9);border-radius:13px;background:rgba(247,250,251,.55);max-width:900px}
+    .control-intro{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:20px}
+    .control-intro strong{font-size:17px}.control-intro span,.control-hint{font-size:12px;color:var(--muted)}
+    .control-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+    .control-card{padding:18px;border:1px solid #c5d1d5;border-radius:12px;background:rgba(255,255,255,.5);min-width:0}
+    .control-heading{font-size:14px;font-weight:700;margin-bottom:16px}
+    .move-pad,.look-pad{display:grid;grid-template-columns:repeat(3, minmax(0,1fr));gap:9px;max-width:290px;margin:0 auto}
+    .control-btn{min-height:68px;border:2px solid #819198;border-radius:8px;background:linear-gradient(#f5f8f9,#cbd7db);color:#263740;font:800 22px system-ui;box-shadow:inset 2px 2px #fff,inset -2px -2px rgba(0,0,0,.12),0 3px 0 #87979d;cursor:pointer;touch-action:manipulation;user-select:none}
+    .control-btn small{display:block;font-size:11px;font-weight:650;margin-top:3px}
+    .control-btn:active{transform:translateY(2px);box-shadow:inset 2px 2px rgba(0,0,0,.12);background:#b8c8ce}
+    .control-btn:disabled{opacity:.5;cursor:wait}
+    .move-pad [data-action="forward"]{grid-column:2;grid-row:1}
+    .move-pad [data-action="left"]{grid-column:1;grid-row:2}
+    .move-pad [data-action="stop"]{grid-column:2;grid-row:2;background:linear-gradient(#f6e7e4,#d9b9b2)}
+    .move-pad [data-action="right"]{grid-column:3;grid-row:2}
+    .move-pad [data-action="back"]{grid-column:2;grid-row:3}
+    .jump-btn{display:block;width:100%;max-width:290px;margin:16px auto 0;min-height:52px;font-size:17px}
+    .look-pad{align-items:stretch}
+    .look-pad [data-action="look-up"]{grid-column:2;grid-row:1}
+    .look-pad [data-action="look-left"]{grid-column:1;grid-row:2}
+    .look-center{grid-column:2;grid-row:2;display:grid;place-items:center;color:var(--muted);font-size:12px}
+    .look-pad [data-action="look-right"]{grid-column:3;grid-row:2}
+    .look-pad [data-action="look-down"]{grid-column:2;grid-row:3}
+    .control-hint{text-align:center;margin-top:14px}
+    .control-feedback{margin-top:18px;padding:12px;border:1px solid #c5d1d5;border-radius:8px;background:#edf3f5;font-size:13px}
+    @media(max-width:700px){.control-panel{padding:15px}.control-layout{grid-template-columns:1fr}.control-card{padding:14px}.control-btn{min-height:62px}}
     .player-showcase{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 0 16px;padding:12px 16px;border:1.5px solid rgba(255,255,255,.88);border-radius:12px;background:rgba(247,250,251,.45);min-height:112px}.player-showcase-info{display:flex;align-items:center;gap:12px;min-width:0}.player-showcase-face{width:64px;height:64px;object-fit:cover;image-rendering:pixelated;border:1px solid #aab9be;border-radius:8px;background:#d2dfe3}.player-showcase-name{font-size:15px;font-weight:750;overflow-wrap:anywhere}.player-showcase-caption{margin-top:4px;color:var(--muted);font-size:11px}.player-showcase-body{width:76px;height:104px;object-fit:contain;object-position:center bottom;flex:0 0 auto}.player-showcase-fallback{color:var(--muted);font-size:11px;max-width:92px;text-align:center}.player-row-avatar-wrap{width:42px;height:42px;flex:0 0 42px}@media(max-width:390px){.player-showcase{padding:10px 12px}.player-showcase-face{width:54px;height:54px}.player-showcase-body{width:66px;height:92px}}
     .extra-info { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
     .extra-card { min-width:0; padding:16px 18px; border:1.5px solid rgba(255,255,255,.88); border-radius:12px; background:rgba(247,250,251,.42); }
@@ -300,8 +326,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
       <div class="brand-row">
         <div class="brand">Horizon Studio</div>
       </div>
-      <button class="nav active" data-title="معلومات Starling" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/compass.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">معلومات Starling</span></button>
-      <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">التحكم</span><span class="nav-status">قادمون</span></button>
+      <button class="nav active" data-view="info" data-title="معلومات Starling" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/compass.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">معلومات Starling</span></button>
+      <button class="nav" data-view="control" data-title="التحكم" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">التحكم</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/repeater.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الأوتوماتيكيات</span><span class="nav-status">قادمون</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/crafting_table.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">البناء</span><span class="nav-status">قادمون</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/iron_sword.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">القتال</span><span class="nav-status">قادمون</span></button>
@@ -320,6 +346,34 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <div class="page-title">معلومات Starling</div>
         <div class="connection"><span class="dot" id="connection-dot"></span><span id="connection-label">جارٍ الاتصال بـ Starling...</span></div>
       </header>
+      <section class="control-panel" id="control-panel" hidden aria-label="التحكم في اللاعب">
+        <div class="control-intro"><strong>التحكم في اللاعب</strong><span>كل ضغطة حركة تشغّل اللاعب لمدة ثانيتين</span></div>
+        <div class="control-layout">
+          <div class="control-card">
+            <div class="control-heading">الحركة</div>
+            <div class="move-pad" aria-label="أزرار الحركة">
+              <button class="control-btn move-btn" data-action="forward" type="button">▲<small>قدّام</small></button>
+              <button class="control-btn move-btn" data-action="left" type="button">◀<small>شمال</small></button>
+              <button class="control-btn stop-btn" data-action="stop" type="button">■<small>إيقاف</small></button>
+              <button class="control-btn move-btn" data-action="right" type="button">▶<small>يمين</small></button>
+              <button class="control-btn move-btn" data-action="back" type="button">▼<small>ورا</small></button>
+            </div>
+            <button class="control-btn jump-btn" data-action="jump" type="button">⤒ قفز</button>
+          </div>
+          <div class="control-card">
+            <div class="control-heading">لف الكاميرا والنظر</div>
+            <div class="look-pad" aria-label="أزرار توجيه الكاميرا">
+              <button class="control-btn look-btn" data-action="look-up" type="button">▲<small>فوق</small></button>
+              <button class="control-btn look-btn" data-action="look-left" type="button">◀<small>لف شمال</small></button>
+              <span class="look-center">15°</span>
+              <button class="control-btn look-btn" data-action="look-right" type="button">▶<small>لف يمين</small></button>
+              <button class="control-btn look-btn" data-action="look-down" type="button">▼<small>تحت</small></button>
+            </div>
+            <div class="control-hint">كل ضغطة تلف الكاميرا 15 درجة</div>
+          </div>
+        </div>
+        <div class="control-feedback" id="control-feedback" role="status" aria-live="polite">جاهز للتحكم — تأكد أن اللاعب داخل العالم</div>
+      </section>
       <section class="player-showcase" aria-label="هوية اللاعب">
         <div class="player-showcase-info"><img class="player-showcase-face" id="my-player-face" alt="وجه سكن اللاعب" loading="lazy" decoding="async"><div><div class="player-showcase-name" id="my-player-name">بانتظار اسم اللاعب</div><div class="player-showcase-caption">سكن اللاعب المتصل</div></div></div>
         <img class="player-showcase-body" id="my-player-body" alt="شكل اللاعب ثلاثي الأبعاد" loading="lazy" decoding="async">
@@ -402,6 +456,10 @@ const STUDIO_HTML = String.raw`<!doctype html>
         const title = button.dataset.title || 'معلومات Starling';
         const titleNode = document.querySelector('.page-title');
         if (titleNode) titleNode.textContent = title;
+        const controlView = button.dataset.view === 'control';
+        document.querySelectorAll('.player-showcase,.info-grid,.extra-info,.inventory-panel,.main > .footer').forEach(node => { node.hidden = controlView; });
+        const controlPanel = document.getElementById('control-panel');
+        if (controlPanel) controlPanel.hidden = !controlView;
         setMenuOpen(false);
       });
     });
@@ -659,6 +717,40 @@ const STUDIO_HTML = String.raw`<!doctype html>
         ? 'وصل رد inventory من Starling؛ الخانات المعروضة مبنية على العناصر الموجودة في الرد.'
         : 'تعذر جلب inventory من Starling؛ الخانات غير مؤكدة.');
     };
+    const controlFeedback = $('control-feedback');
+    let controlBusy = false;
+    document.querySelectorAll('.control-btn[data-action]').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (controlBusy) return;
+        controlBusy = true;
+        const buttons = Array.from(document.querySelectorAll('.control-btn[data-action]'));
+        buttons.forEach(item => item.disabled = true);
+        if (controlFeedback) controlFeedback.textContent = 'جارٍ تنفيذ الأمر...';
+        try {
+          const response = await fetch('/api/control/action', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({action: button.dataset.action})
+          });
+          const result = await response.json();
+          if (!response.ok || !result.ok) throw new Error(result.error || 'تعذر تنفيذ الأمر');
+          if (controlFeedback) {
+            const labels = {
+              forward:'الحركة للأمام لمدة ثانيتين', back:'الحركة للخلف لمدة ثانيتين',
+              left:'الحركة لليسار لمدة ثانيتين', right:'الحركة لليمين لمدة ثانيتين',
+              'look-left':'لف الكاميرا لليسار', 'look-right':'لف الكاميرا لليمين',
+              'look-up':'النظر لأعلى', 'look-down':'النظر لأسفل', jump:'قفز', stop:'إيقاف الحركة'
+            };
+            controlFeedback.textContent = 'تم تنفيذ: ' + labels[button.dataset.action];
+          }
+        } catch (error) {
+          if (controlFeedback) controlFeedback.textContent = 'فشل التحكم: ' + error.message;
+        } finally {
+          controlBusy = false;
+          buttons.forEach(item => item.disabled = false);
+        }
+      });
+    });
     let polling = false;
     async function refreshStarling() {
       if (polling) return;
@@ -922,6 +1014,35 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
     response.on('error', () => { if (!res.headersSent) res.status(502).end(); });
   }).setTimeout(12000, function(){ this.destroy(new Error('Texture request timed out')); })
     .on('error', () => { if (!res.headersSent) res.status(502).json({error:'Texture source connection failed',asset:cacheKey}); });
+});
+
+const CONTROL_ACTIONS = Object.freeze({
+  forward: 'move forward 2',
+  back: 'move back 2',
+  left: 'move left 2',
+  right: 'move right 2',
+  'look-left': 'turn -15 0 --over 0.2',
+  'look-right': 'turn 15 0 --over 0.2',
+  'look-up': 'turn 0 -15 --over 0.2',
+  'look-down': 'turn 0 15 --over 0.2',
+  jump: 'jump',
+  stop: 'stop'
+});
+let controlActionBusy = false;
+app.post('/api/control/action', async (req, res) => {
+  const action = req.body && req.body.action;
+  const command = CONTROL_ACTIONS[action];
+  if (!command) return res.status(400).json({ ok: false, error: 'أمر تحكم غير معروف' });
+  if (controlActionBusy) return res.status(409).json({ ok: false, error: 'انتظر انتهاء الحركة الحالية' });
+  controlActionBusy = true;
+  try {
+    const data = await horizon.request(command, 7000);
+    res.json({ ok: true, action, data });
+  } catch (error) {
+    res.status(503).json({ ok: false, error: error.message });
+  } finally {
+    controlActionBusy = false;
+  }
 });
 
 app.get('/', (_req, res) => {
