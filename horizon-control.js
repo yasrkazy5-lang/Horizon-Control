@@ -244,6 +244,21 @@ class StarlingBotAdapter {
         if (!/^(?:[1-9]|[a-z0-9_]+)$/i.test(slot)) throw new Error('حدد خانة 1-9 أو اسم غرض صالح');
         return this.control.request('select ' + slot);
       }
+      // توافق مع أسماء إجراءات الحقيبة القديمة، من دون إعادة Mineflayer.
+      case 'equip': {
+        const item = String(args.name || args.item || '').trim();
+        if (!/^[a-z0-9_]+$/i.test(item)) throw new Error('اسم الغرض غير صالح للتجهيز');
+        return this.control.request('select ' + item);
+      }
+      case 'toss': {
+        const item = String(args.name || args.item || '').trim();
+        if (!/^[a-z0-9_]+$/i.test(item)) throw new Error('اسم الغرض غير صالح للإلقاء');
+        await this.control.request('select ' + item);
+        if (args.all === true) return this.control.request('drop all');
+        const count = args.count === undefined ? 1 : integer(args.count, 'count');
+        if (count !== 1) throw new Error('الإلقاء الجزئي المدعوم حاليًا عنصر واحد فقط؛ استخدم all لإلقاء المجموعة المحددة');
+        return this.control.request('key q tap');
+      }
       case 'use-item': {
         const hold = args.hold === undefined ? '' : ' --hold ' + num(args.hold, 'hold');
         if (args.hold !== undefined && (Number(args.hold) <= 0 || Number(args.hold) > 10)) throw new Error('مدة استخدام الغرض يجب أن تكون بين 0 و10 ثوانٍ');
@@ -305,17 +320,23 @@ function horizonBuildQuick(kind, arg) {
 // طابور رسائل الشات: رسالة كل 1.1 ثانية حتى ما يطرد السيرفر من كثر الرسائل
 let horizonChatChain = Promise.resolve();
 function horizonSendChat(message) {
-  const text = String(message || '').replace(/[\r\n]/g, ' ').slice(0, 200);
-  horizonChatChain = horizonChatChain.then(async () => {
+  const text = String(message || '').replace(/[\r\n]/g, ' ').trim().slice(0, 200);
+  if (!text) return Promise.reject(new Error('رسالة الشات فارغة'));
+  const task = horizonChatChain.then(async () => {
     try {
-      await starlingAdapter.action('chat', { message: text });
+      const result = await starlingAdapter.action('chat', { message: text });
       horizonDiag('info', 'starling.chat.ok', { message: text });
+      return result;
     } catch (e) {
       horizonDiag('error', 'starling.chat.failed', { message: text, error: e.message });
+      throw e;
+    } finally {
+      await new Promise((r) => setTimeout(r, 1100));
     }
-    await new Promise((r) => setTimeout(r, 1100));
   });
-  return horizonChatChain;
+  // فشل رسالة واحدة لا يوقف بقية الطابور، مع إبقاء الخطأ ظاهرًا لمن طلب الرسالة.
+  horizonChatChain = task.catch(() => undefined);
+  return task;
 }
 
 // ---------------------------- تحميل الواجهة ----------------------------
@@ -3959,14 +3980,14 @@ io.on('connection', (socket) => {
   socket.on('horizon:qcmd', async (payload) => {
     try {
       const text = horizonBuildQuick(payload && payload.kind, payload && payload.arg);
-      await starlingAdapter.action('chat', { message: text });
-      socket.emit('horizon:result', { data: { sent: text } });
+      await horizonSendChat(text);
+      socket.emit('horizon:result', { data: { sent: text, queued: true } });
     } catch (e) {
       socket.emit('horizon:result', { error: e.message });
     }
   });
   socket.on('horizon:help', () => {
-    for (const line of HELP_LINES) horizonSendChat(line);
+    for (const line of HELP_LINES) horizonSendChat(line).catch(() => {});
     socket.emit('horizon:result', { data: { queued: HELP_LINES.length } });
   });
   socket.on('horizon:status', async () => {
