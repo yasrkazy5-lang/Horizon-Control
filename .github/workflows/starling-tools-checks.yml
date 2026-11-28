@@ -1,0 +1,25 @@
+name: Starling tools checks
+
+on:
+  push:
+    branches:
+      - starling-full-repair
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  node-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax checks
+        run: |
+          node --check horizon-control.js
+          node --check starling-tools.js
+          node --check test-starling-tools.js
+      - name: Starling action unit tests
+        run: node test-starling-tools.js
