@@ -7,6 +7,7 @@ const fs = require('fs');
 const net = require('net');
 const express = require('express');
 const http = require('http');
+const https = require('https');
 const { Server } = require('socket.io');
 
 const STUDIO_HTML = String.raw`<!doctype html>
@@ -216,7 +217,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <article class="info-card"><div class="info-label">العالم الحالي</div><div class="info-value" id="world-dimension">—</div><div class="info-sub" id="world-time">وقت العالم: —</div></article>
       </section>
       <section class="panel inventory-panel" aria-label="إنفنتوري اللاعب">
-        <div class="inventory-title"><img src="https://mcasset.cloud/1.21.4/assets/minecraft/textures/item/chest.png" alt=""> إنفنتوري اللاعب</div>
+        <div class="inventory-title"><img src="/assets/minecraft/item/chest.png" alt=""> إنفنتوري اللاعب</div>
         <div class="inventory-content">
           <div>
             <div class="inventory-caption">العتاد واليدين</div>
@@ -241,7 +242,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
           </div>
         </div>
         <div class="ender-section">
-          <div class="ender-heading"><img src="https://mcasset.cloud/1.21.4/assets/minecraft/textures/item/ender_chest.png" alt=""> صندوق الإندر</div>
+          <div class="ender-heading"><img src="/assets/minecraft/item/ender_chest.png" alt=""> صندوق الإندر</div>
           <div class="inventory-note">محتويات صندوق الإندر لا تظهر في أمر inventory العادي؛ سنربطها لاحقًا عند فتح الصندوق داخل العالم.</div>
         </div>
         <div class="inventory-note" id="inventory-state">بانتظار بيانات الإنفنتوري الحقيقية من Starling.</div>
@@ -277,21 +278,6 @@ const STUDIO_HTML = String.raw`<!doctype html>
         const img = document.createElement('img');
         const clean = item.replace(/^minecraft:/,'').replace(/[^a-z0-9_./-]/gi,'');
         if (clean) {
-          const assetBase = 'https://mcasset.cloud/1.21.4/assets/minecraft/textures/';
-          const blockItems = new Set([
-            'stone','granite','polished_granite','diorite','polished_diorite','andesite','polished_andesite',
-            'deepslate','cobbled_deepslate','tuff','calcite','dripstone_block','grass_block','dirt','coarse_dirt',
-            'rooted_dirt','podzol','mycelium','mud','clay','sand','red_sand','gravel','oak_planks','spruce_planks',
-            'birch_planks','jungle_planks','acacia_planks','dark_oak_planks','mangrove_planks','cherry_planks',
-            'bamboo_planks','crimson_planks','warped_planks','glass','white_wool','orange_wool','magenta_wool',
-            'light_blue_wool','yellow_wool','lime_wool','pink_wool','gray_wool','light_gray_wool','cyan_wool',
-            'purple_wool','blue_wool','brown_wool','green_wool','red_wool','black_wool','obsidian',
-            'crying_obsidian','netherrack','soul_sand','soul_soil','end_stone','prismarine','sea_lantern',
-            'bricks','stone_bricks','mossy_stone_bricks','nether_bricks','red_nether_bricks','quartz_block',
-            'smooth_stone','bedrock','bookshelf','crafting_table','furnace','chest','ender_chest','barrel',
-            'anvil','enchanting_table','jukebox','note_block','tnt','hay_block','slime_block','honey_block',
-            'shroomlight','glowstone','ice','packed_ice','blue_ice','snow_block','magma_block'
-          ]);
           let triedBlock = false;
           img.alt = item;
           img.loading = 'lazy';
@@ -299,7 +285,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
           img.onerror = () => {
             if (!triedBlock) {
               triedBlock = true;
-              img.src = assetBase + 'block/' + clean + '.png';
+              img.src = '/assets/minecraft/block/' + clean + '.png';
               return;
             }
             img.remove();
@@ -308,7 +294,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
             fallback.style.cssText = 'font-size:9px;font-weight:800;color:#fff;text-shadow:1px 1px #333;text-align:center;line-height:1.1;max-width:90%;overflow-wrap:anywhere';
             slot.appendChild(fallback);
           };
-          img.src = assetBase + (blockItems.has(clean) ? 'block/' : 'item/') + clean + '.png';
+          img.src = '/assets/minecraft/item/' + clean + '.png';
           slot.appendChild(img);
         }
         if (count > 1) {
@@ -547,6 +533,52 @@ const io = new Server(server, {
 
 app.disable('x-powered-by');
 app.use(express.json({ limit: '16kb' }));
+const minecraftAssetCache = new Map();
+app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
+  const kind = req.params.kind;
+  const name = req.params.name;
+  if (!['item','block'].includes(kind) || !/^[a-z0-9_]+$/.test(name)) {
+    return res.status(400).end();
+  }
+  const cacheKey = kind + '/' + name;
+  const cached = minecraftAssetCache.get(cacheKey);
+  if (cached) {
+    res.set('Content-Type', 'image/png');
+    res.set('Cache-Control', 'public, max-age=86400');
+    return res.end(cached);
+  }
+  const remoteUrl = 'https://mcasset.cloud/1.21.4/assets/minecraft/textures/' + cacheKey + '.png';
+  const upstream = https.get(remoteUrl, {
+    headers: { 'User-Agent': 'Horizon-Control/1.0', 'Accept': 'image/png,image/*' }
+  }, response => {
+    if (response.statusCode !== 200) {
+      response.resume();
+      return res.status(404).end();
+    }
+    const chunks = [];
+    let total = 0;
+    response.on('data', chunk => {
+      total += chunk.length;
+      if (total > 1024 * 1024) {
+        upstream.destroy(new Error('Minecraft texture too large'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    response.on('end', () => {
+      const image = Buffer.concat(chunks);
+      minecraftAssetCache.set(cacheKey, image);
+      res.set('Content-Type', 'image/png');
+      res.set('Cache-Control', 'public, max-age=86400');
+      res.end(image);
+    });
+  });
+  upstream.setTimeout(12000, () => upstream.destroy(new Error('Texture request timed out')));
+  upstream.on('error', () => {
+    if (!res.headersSent) res.status(502).end();
+  });
+});
+
 app.get('/', (_req, res) => {
   res.type('html').send(STUDIO_HTML);
 });
