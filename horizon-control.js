@@ -228,20 +228,33 @@ class StarlingBotAdapter {
       case 'collect': {
         const radius = args.radius === undefined ? 8 : num(args.radius, 'radius');
         if (radius <= 0 || radius > 32) throw new Error('نطاق الجمع يجب أن يكون بين 0 و32');
-        const before = await this.control.status();
-        const screen = String(before.screen || '').toLowerCase();
-        const paused = before.paused === true || (before.debug && before.debug.pause_menu === true)
-          || ['paused', 'options', 'inventory', 'container', 'menu'].includes(screen);
-        let closedMenu = false;
-        if (screen && screen !== 'playing' && screen !== 'game') {
+        let before = await this.control.status();
+        let screen = String(before.screen || '').toLowerCase();
+        let resumed = false;
+        for (let n = 0; n < 3 && screen && !['playing', 'game', 'world'].includes(screen); n++) {
           await this.control.request('close');
-          closedMenu = true;
+          before = await this.control.status();
+          screen = String(before.screen || '').toLowerCase();
+          if (before.paused === true) {
+            await this.control.request('resume');
+            resumed = true;
+            before = await this.control.status();
+            screen = String(before.screen || '').toLowerCase();
+          }
         }
-        if (paused) await this.control.request('resume');
+        if (before.paused === true) {
+          await this.control.request('resume');
+          resumed = true;
+          before = await this.control.status();
+          screen = String(before.screen || '').toLowerCase();
+        }
+        if (before.paused === true || (screen && !['playing', 'game', 'world'].includes(screen))) {
+          throw new Error('الجمع متوقف لأن اللعبة ليست داخل العالم. اقفل القوائم وارجع للعب ثم جرّب مرة ثانية. الحالة: ' + (before.screen || 'غير معروفة'));
+        }
         const nearby = await this.control.request('entities ' + radius + ' item');
         const collection = await this.control.request('collect ' + radius);
         const after = await this.control.inventory();
-        return { ok: true, radius, resumed: paused, closedMenu, nearby, collection, inventoryAfter: after };
+        return { ok: true, radius, resumed, nearby, collection, inventoryAfter: after };
       }
       case 'entities': {
         const radius = args.radius === undefined ? 32 : num(args.radius, 'radius');
@@ -4089,6 +4102,29 @@ button.small { min-height:34px; }
 }
 #toast { top:auto; bottom:96px; }
 
+#panel, nav.tabs { display:none !important; }
+main { width:min(100% - 20px, 980px); max-width:980px; margin:0 auto; padding:14px 0 40px; }
+.card { border-radius:18px; padding:16px; }
+button, input, select { font-size:15px; min-height:44px; }
+.horizon-panel h2 { font-size:21px; }
+.horizon-vitals { gap:12px; }
+.vital-card { padding:15px; }
+.vital-title { font-size:14px; }
+.vital-value { font-size:20px; }
+.horizon-readings > div { padding:12px; }
+.horizon-readings span { font-size:12px; }
+.horizon-readings b { font-size:14px; }
+.horizon-actions { gap:10px; }
+.horizon-actions button { font-size:14px; min-height:48px; }
+.joypad { grid-template-columns:repeat(3,70px); grid-template-rows:repeat(3,62px); gap:8px; }
+.joypad button { font-size:25px; }
+.quick-actions button { min-height:48px; font-size:14px; }
+.starling-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px; }
+.starling-tools .tool-wide { grid-column:1/-1; }
+.starling-tools input { width:100%; min-width:0; }
+.starling-tools .tool-group { display:grid; gap:7px; padding:12px; background:rgba(5,11,18,.4); border:1px solid #2a3b50; border-radius:14px; }
+.starling-tools .tool-group strong { color:#bcd2eb; font-size:14px; }
+@media(max-width:520px) { .starling-tools { grid-template-columns:1fr; } .horizon-actions { grid-template-columns:1fr 1fr; } .joypad { grid-template-columns:repeat(3,68px); grid-template-rows:repeat(3,60px); } }
 .horizon-panel { overflow:hidden; background:linear-gradient(145deg,#172434,#111923 68%); border-color:#2b4058; }
 .horizon-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
 .horizon-heading h2 { margin:2px 0 0; color:#eef5ff; font-size:18px; }
@@ -4183,6 +4219,35 @@ button.small { min-height:34px; }
       <button type="button" id="horizonEntitiesBtn">⌖ فحص الكيانات القريبة</button>
       <button type="button" id="horizonUseBtn">استخدام الغرض الحالي</button>
       <button type="button" id="horizonRespawnBtn">إعادة إحياء اللاعب</button>
+    </div>
+  </div>
+  <div class="starling-tools">
+    <div class="tool-group">
+      <strong>📍 الذهاب للإحداثيات</strong>
+      <input id="horizonGotoX" type="number" step="0.5" placeholder="X">
+      <input id="horizonGotoY" type="number" step="0.5" placeholder="Y">
+      <input id="horizonGotoZ" type="number" step="0.5" placeholder="Z">
+      <button type="button" id="horizonGotoBtn" class="primary">اذهب للموقع</button>
+    </div>
+    <div class="tool-group">
+      <strong>⛏️ كسر بلوك / هجوم</strong>
+      <input id="horizonBlockX" type="number" step="1" placeholder="X">
+      <input id="horizonBlockY" type="number" step="1" placeholder="Y">
+      <input id="horizonBlockZ" type="number" step="1" placeholder="Z">
+      <button type="button" id="horizonBreakBtn">اكسر البلوك المحدد</button>
+      <button type="button" id="horizonAttackBtn">هاجم الهدف أمامك</button>
+    </div>
+    <div class="tool-group">
+      <strong>🎒 الحقيبة</strong>
+      <input id="horizonSelectSlot" type="text" maxlength="24" placeholder="رقم خانة 1-9 أو اسم الغرض">
+      <button type="button" id="horizonSelectItemBtn">اختيار الغرض</button>
+      <button type="button" id="horizonDropBtn" class="danger">إلقاء الغرض المحدد</button>
+      <button type="button" id="horizonDropAllBtn" class="danger">إلقاء المجموعة كاملة</button>
+    </div>
+    <div class="tool-group">
+      <strong>💬 الشات</strong>
+      <input id="horizonChatText" type="text" maxlength="200" placeholder="اكتب رسالة أو أمر سيرفر">
+      <button type="button" id="horizonChatBtn">إرسال للشات</button>
     </div>
   </div>
   <details class="horizon-more">
@@ -4612,6 +4677,29 @@ $('horizonUseBtn').onclick = function () { socket.emit('horizon:action', { actio
 $('horizonCollectBtn').onclick = function () {
   $('horizonOutput').textContent = 'يفحص العناصر القريبة ثم يحاول جمعها...';
   socket.emit('horizon:action', { action: 'collect', args: { radius: 8 } });
+};
+$('horizonGotoBtn').onclick = function () {
+  var x=$('horizonGotoX').value, y=$('horizonGotoY').value, z=$('horizonGotoZ').value;
+  if(x===''||y===''||z==='') return toast('اكتب X وY وZ');
+  socket.emit('horizon:action',{action:'goto',args:{x:x,y:y,z:z}});
+};
+$('horizonBreakBtn').onclick = function () {
+  var x=$('horizonBlockX').value, y=$('horizonBlockY').value, z=$('horizonBlockZ').value;
+  if(x===''||y===''||z==='') return toast('اكتب إحداثيات البلوك');
+  socket.emit('horizon:action',{action:'break',args:{x:x,y:y,z:z}});
+};
+$('horizonAttackBtn').onclick = function () { socket.emit('horizon:action',{action:'attack',args:{}}); };
+$('horizonSelectItemBtn').onclick = function () {
+  var slot=$('horizonSelectSlot').value.trim(); if(!slot) return toast('اكتب الخانة أو اسم الغرض');
+  socket.emit('horizon:action',{action:'select',args:{slot:slot}});
+};
+$('horizonDropBtn').onclick = function () { socket.emit('horizon:action',{action:'drop',args:{}}); };
+$('horizonDropAllBtn').onclick = function () {
+  if(confirm('متأكد إنك عايز تلقي كل المجموعة اللي في يدك؟')) socket.emit('horizon:action',{action:'drop',args:{all:true}});
+};
+$('horizonChatBtn').onclick = function () {
+  var message=$('horizonChatText').value.trim(); if(!message) return toast('اكتب رسالة أولاً');
+  socket.emit('horizon:action',{action:'chat',args:{message:message}});
 };
 $('horizonEntitiesBtn').onclick = function () { socket.emit('horizon:action', { action: 'entities', args: { radius: 8, type: 'item' } }); };
 function horizonMove(direction) {
