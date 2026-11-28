@@ -308,7 +308,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
             slot.appendChild(fallback);
           };
           /* Never substitute block-face textures for inventory item sprites. */
-          img.src = '/assets/minecraft/item/' + clean + '.png?v=26.3-r4';
+          img.src = '/assets/minecraft/rendered/' + clean + '.webp';
           slot.appendChild(img);
         }
         if (count > 1) {
@@ -587,6 +587,50 @@ const io = new Server(server, {
 app.disable('x-powered-by');
 app.use(express.json({ limit: '16kb' }));
 const minecraftAssetCache = new Map();
+
+/* Pre-rendered 3D inventory icons from rendermite's Minecraft 26.3 CDN.
+   The CDN images are static files; this server only proxies and browser-caches them. */
+app.get('/assets/minecraft/rendered/:name.webp', (req, res) => {
+  const name = req.params.name;
+  if (!/^[a-z0-9_]+$/.test(name)) return res.status(400).end();
+  const remoteUrl = 'https://assets.rendermite.dev/icons/26.3/items/minecraft/' + name + '.webp';
+  https.get(remoteUrl, {
+    headers: { 'User-Agent': 'Horizon-Control/1.0', 'Accept': 'image/webp' }
+  }, response => {
+    const contentType = String(response.headers['content-type'] || '').toLowerCase();
+    if (response.statusCode !== 200 || !contentType.includes('image/webp')) {
+      response.resume();
+      return res.status(502).json({
+        error: 'Rendered Minecraft icon unavailable',
+        sourceStatus: response.statusCode || null,
+        sourceType: contentType || null,
+        item: name
+      });
+    }
+    const chunks = [];
+    let total = 0;
+    response.on('data', chunk => {
+      total += chunk.length;
+      if (total > 512 * 1024) {
+        response.destroy(new Error('Rendered icon too large'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    response.on('end', () => {
+      const image = Buffer.concat(chunks);
+      if (image.length < 12 || image.toString('ascii', 0, 4) !== 'RIFF' ||
+          image.toString('ascii', 8, 12) !== 'WEBP') {
+        return res.status(502).json({error:'Rendered icon returned invalid WebP bytes',item:name});
+      }
+      res.set('Content-Type', 'image/webp');
+      res.set('Cache-Control', 'public, max-age=31536000, immutable');
+      res.end(image);
+    });
+    response.on('error', () => { if (!res.headersSent) res.status(502).end(); });
+  }).setTimeout(15000, function(){ this.destroy(new Error('Rendered icon request timed out')); })
+    .on('error', () => { if (!res.headersSent) res.status(502).json({error:'Rendered icon CDN connection failed',item:name}); });
+});
 app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
   const kind = req.params.kind;
   const name = req.params.name;
