@@ -56,6 +56,18 @@ const STUDIO_HTML = String.raw`<!doctype html>
     }
     .nav:hover { background:#4b5d66; }
     .nav.active { background:var(--sidebar-active); color:#273841; border-color:#fff; }
+    /* Minecraft-inspired menu buttons: pixel edges, item icons and stone-like surfaces. */
+    .brand-row { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:64px; margin-bottom:18px; }
+    .brand-row .brand { margin:0; flex:1; }
+    .menu-toggle { display:none; width:44px; height:44px; border:2px solid #89979c; border-radius:7px; color:#f0f5f6; background:#34464f; font-size:23px; cursor:pointer; box-shadow:inset 2px 2px rgba(255,255,255,.16),inset -2px -2px rgba(0,0,0,.25); }
+    .nav { display:flex; align-items:center; gap:12px; position:relative; border-radius:7px; border:2px solid #71818a; box-shadow:inset 2px 2px rgba(255,255,255,.12),inset -3px -3px rgba(0,0,0,.18),0 3px 0 rgba(0,0,0,.16); }
+    .nav-icon { width:34px; height:34px; flex:0 0 34px; display:grid; place-items:center; border:2px solid rgba(255,255,255,.22); background:#263740; box-shadow:inset 2px 2px rgba(255,255,255,.12); }
+    .nav-icon img { width:27px; height:27px; object-fit:contain; image-rendering:pixelated; }
+    .nav-label { flex:1; }
+    .nav-status { margin-right:auto; padding:3px 6px; border:1px solid rgba(255,255,255,.18); background:#263740; color:#b9c7cc; font-size:10px; border-radius:3px; white-space:nowrap; }
+    .nav.active .nav-icon { background:#d5e0e4; border-color:#9cabb0; }
+    .nav:disabled { opacity:.72; cursor:not-allowed; }
+    .nav:disabled:hover { background:var(--sidebar-button); }
     .main { min-width:0; min-height:100vh; padding:34px clamp(28px,4vw,64px); display:flex; flex-direction:column; gap:26px; }
     .topline { height:48px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
     .page-title { font-size:19px; font-weight:650; }
@@ -98,17 +110,16 @@ const STUDIO_HTML = String.raw`<!doctype html>
         padding:14px 14px 16px; gap:10px; display:grid;
         grid-template-columns:repeat(3,minmax(0,1fr));
       }
-      .brand {
-        grid-column:1 / -1; min-height:48px; height:48px;
-        justify-content:flex-start; padding:0 8px; font-size:17px;
-        margin:0 0 4px;
-      }
-      .brand:after { content:none; }
-      .nav {
-        min-height:54px; padding:8px 5px; text-align:center;
-        font-size:13px; border-radius:12px; line-height:1.35;
-      }
-      .nav:after { content:none; }
+      .brand-row { grid-column:1 / -1; min-height:48px; height:48px; margin:0 0 4px; }
+      .brand { min-height:48px; height:48px; justify-content:flex-start; padding:0 8px; font-size:17px; }
+      .menu-toggle { display:block; flex:0 0 44px; }
+      .sidebar .nav { display:none; min-height:54px; padding:8px 7px; text-align:right; font-size:12px; border-radius:7px; line-height:1.3; }
+      .sidebar.menu-open { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .sidebar.menu-open .brand-row { grid-column:1 / -1; }
+      .sidebar.menu-open .nav { display:flex; }
+      .nav-icon { width:30px; height:30px; flex-basis:30px; }
+      .nav-icon img { width:24px; height:24px; }
+      .nav-status { font-size:9px; padding:2px 4px; }
       .main { width:100%; min-height:0; padding:20px 16px 28px; gap:18px; }
       .topline { height:auto; min-height:48px; align-items:center; flex-direction:row; gap:12px; }
       .page-title { font-size:18px; }
@@ -133,6 +144,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
 
     @media (max-width:390px) {
       .sidebar { padding-inline:10px; }
+      .sidebar.menu-open { grid-template-columns:minmax(0,1fr); }
       .nav { min-height:52px; font-size:12px; }
       .main { padding-inline:12px; }
       .bottom { grid-template-columns:minmax(0,1fr); }
@@ -203,14 +215,17 @@ const STUDIO_HTML = String.raw`<!doctype html>
 </head>
 <body>
   <div class="app">
-    <aside class="sidebar" aria-label="القائمة الرئيسية">
-      <div class="brand">Horizon Studio</div>
-      <button class="nav active" data-short="رئيسية" type="button">الرئيسية</button>
-      <button class="nav" data-short="مشروع" type="button">المشروع</button>
-      <button class="nav" data-short="ملفات" type="button">الملفات</button>
-      <button class="nav" data-short="خصائص" type="button">الخصائص</button>
-      <button class="nav" data-short="سجل" type="button">سجل النشاط</button>
-      <button class="nav" data-short="إعدادات" type="button">الإعدادات</button>
+    <aside class="sidebar" id="main-sidebar" aria-label="القائمة الرئيسية">
+      <div class="brand-row">
+        <div class="brand">Horizon Studio</div>
+        <button class="menu-toggle" id="menu-toggle" type="button" aria-label="فتح القائمة" aria-expanded="false">☰</button>
+      </div>
+      <button class="nav active" data-title="معلومات Starling" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/compass.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">معلومات Starling</span></button>
+      <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">التحكم</span><span class="nav-status">قادمون</span></button>
+      <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/repeater.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الأوتوماتيكيات</span><span class="nav-status">قادمون</span></button>
+      <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/crafting_table.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">البناء</span><span class="nav-status">قادمون</span></button>
+      <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/iron_sword.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">القتال</span><span class="nav-status">قادمون</span></button>
+      <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone_torch.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الإعدادات</span><span class="nav-status">قادمون</span></button>
     </aside>
     <main class="main">
       <header class="topline">
@@ -260,10 +275,23 @@ const STUDIO_HTML = String.raw`<!doctype html>
     </main>
   </div>
   <script>
-    document.querySelectorAll('.nav').forEach(button => {
+    const sidebar = document.getElementById('main-sidebar');
+    const menuToggle = document.getElementById('menu-toggle');
+    if (menuToggle && sidebar) menuToggle.addEventListener('click', () => {
+      const opened = sidebar.classList.toggle('menu-open');
+      menuToggle.setAttribute('aria-expanded', String(opened));
+      menuToggle.setAttribute('aria-label', opened ? 'إغلاق القائمة' : 'فتح القائمة');
+      menuToggle.textContent = opened ? '×' : '☰';
+    });
+    document.querySelectorAll('.nav:not(:disabled)').forEach(button => {
       button.addEventListener('click', () => {
         document.querySelectorAll('.nav').forEach(item => item.classList.remove('active'));
         button.classList.add('active');
+        const title = button.dataset.title || 'معلومات Starling';
+        const titleNode = document.querySelector('.page-title');
+        if (titleNode) titleNode.textContent = title;
+        if (sidebar) sidebar.classList.remove('menu-open');
+        if (menuToggle) { menuToggle.textContent = '☰'; menuToggle.setAttribute('aria-expanded','false'); }
       });
     });
     const $ = id => document.getElementById(id);
