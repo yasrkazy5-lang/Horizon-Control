@@ -73,3 +73,22 @@ JSON فيه:
 - فحص صياغة JavaScript بعد التعديل نجح. لم يتم اختبار هذه الإجراءات على لعبة Starling حقيقية بعد.
 
 - تم استبدال قائمة المساعدة القديمة التي كانت تعرض أوامر Mineflayer غير المنفذة بقائمة تصف قدرات Starling الموجودة فعليًا.
+
+
+## إضافات Starling (بدون تعديل HTML)
+أضيف الملف `starling-tools.js` لتوسيع إجراءات المحول الحالي، وربطه من الحالة الافتراضية داخل `StarlingBotAdapter.action`.
+
+الإجراءات الجديدة:
+- قراءة العالم: `looking-at`, `screen`, `ui`, `messages`, `events`, `blocks` / `area-scan`, `light`, `find-block`.
+- الحقيبة والحاويات: `open-inventory`, `close`, `container`, `click-slot`, `interact-entity`, `mount-menu`.
+- عناصر الواجهة: `click`, `set`, `type`.
+- الحركة والنظر: `jump`, `turn`, `look-at`, `look-at-block`, `look-at-entity`.
+- الخبرة والتطويرات: `xp`, `enchant`, `enchant-item`, `effects`, `effect`.
+- أدوات إضافية: `give`, `time`, `wait`, `emote`, `perf`, `memory`, `stats`, `bench`.
+
+التحقق:
+- فحص تحليل JavaScript للملف الرئيسي `horizon-control.js`: نجح.
+- فحص تحليل JavaScript للملف الجديد `starling-tools.js`: نجح.
+- لم يتم تشغيل اتصال حي مع Starling؛ الأوامر غير المتاحة في إصدار اللعبة الحالي ستُرجع خطأ من Starling.
+- `area-scan` قراءة فقط، ولا يبدأ تكسيرًا جماعيًا. التعدين الجماعي يحتاج اختبارًا حيًا لصيغة نتيجة `blocks` قبل تنفيذه.
+- `enchant-item` يختار الغرض ثم يطبق التطويرات المحددة. أمر `enchant` يعتمد على صلاحيات العالم (مثل Creative/cheats).
