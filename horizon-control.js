@@ -147,6 +147,48 @@ const STUDIO_HTML = String.raw`<!doctype html>
     @media (prefers-reduced-motion:reduce) {
       *, *:before, *:after { scroll-behavior:auto !important; transition:none !important; }
     }
+
+    .info-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; }
+    .info-card { min-width:0; min-height:138px; padding:18px 20px; border:2px solid var(--panel-border); border-radius:14px; background:var(--panel); }
+    .info-label { color:var(--muted); font-size:13px; margin-bottom:12px; }
+    .info-value { font-size:17px; font-weight:650; overflow-wrap:anywhere; }
+    .info-sub { color:#8a999f; font-size:12px; margin-top:8px; }
+    .inventory-panel { padding:22px; }
+    .inventory-title { display:flex; align-items:center; gap:10px; margin-bottom:18px; color:#52656e; font-size:16px; font-weight:700; }
+    .inventory-title img { width:28px; height:28px; object-fit:contain; image-rendering:pixelated; }
+    .inventory-content { display:grid; grid-template-columns:minmax(180px,.72fr) minmax(0,2fr); gap:22px; align-items:start; }
+    .equipment { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .equipment-slot { display:flex; flex-direction:column; align-items:center; gap:7px; color:#75858c; font-size:12px; }
+    .mc-slot { width:54px; height:54px; display:flex; align-items:center; justify-content:center; position:relative; background:#8b8b8b; border:2px solid #373737; box-shadow:inset 2px 2px #c6c6c6,inset -2px -2px #555; }
+    .mc-slot img { width:34px; height:34px; object-fit:contain; image-rendering:pixelated; }
+    .mc-slot.empty-slot:after { content:""; width:22px; height:22px; border:2px solid rgba(255,255,255,.12); border-radius:3px; }
+    .slot-grid { display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); gap:5px; }
+    .slot-grid .mc-slot { width:100%; height:auto; aspect-ratio:1; min-width:0; }
+    .slot-grid .mc-slot img { width:70%; height:70%; }
+    .inventory-caption { color:#77878e; font-size:12px; margin:0 0 9px; }
+    .inventory-section + .inventory-section { margin-top:18px; }
+    .ender-section { margin-top:20px; padding-top:18px; border-top:1px solid rgba(100,120,130,.2); }
+    .ender-heading { display:flex; align-items:center; gap:9px; color:#63757d; font-size:13px; font-weight:650; margin-bottom:12px; }
+    .ender-heading img { width:25px; height:25px; object-fit:contain; image-rendering:pixelated; }
+    .inventory-note { margin-top:14px; color:#89979d; font-size:11px; }
+    .slot-grid .mc-slot, .equipment .mc-slot { border-radius:2px; }
+    @media (max-width:900px) { .info-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .inventory-content { grid-template-columns:minmax(0,1fr); } .equipment { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+    @media (max-width:700px) {
+      .info-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+      .info-card { min-height:105px; padding:16px; }
+      .inventory-panel { padding:16px 12px; }
+      .inventory-content { gap:18px; }
+      .equipment { grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px 4px; }
+      .mc-slot { width:48px; height:48px; }
+      .slot-grid { gap:4px; }
+      .slot-grid .mc-slot { width:100%; height:auto; }
+      .inventory-title { font-size:15px; }
+    }
+    @media (max-width:360px) {
+      .equipment { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .slot-grid { gap:3px; }
+    }
+
   </style>
 </head>
 <body>
@@ -165,16 +207,43 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <div class="page-title">مساحة العمل</div>
         <div class="connection"><span class="dot"></span><span>Starling — غير متصل</span></div>
       </header>
-      <section class="layout" aria-label="مساحة الاستوديو">
-        <section class="panel work"><div class="panel-heading">المحرر</div><div class="empty">مساحة العمل فارغة</div></section>
-        <section class="panel properties"><div class="panel-heading">الخصائص</div><div class="empty">لا يوجد عنصر محدد</div></section>
-        <div class="bottom">
-          <section class="panel"><div class="panel-heading">المستكشف</div></section>
-          <section class="panel"><div class="panel-heading">المخرجات</div></section>
-          <section class="panel"><div class="panel-heading">الأصول</div></section>
-        </div>
+      <section class="info-grid" aria-label="معلومات اللاعب والعالم">
+        <article class="info-card"><div class="info-label">اللاعب</div><div class="info-value" id="player-name">بانتظار بيانات Starling</div><div class="info-sub">اسم المستخدم والحالة</div></article>
+        <article class="info-card"><div class="info-label">العالم</div><div class="info-value" id="world-name">غير متاح حاليًا</div><div class="info-sub">العالم والإحداثيات والبعد</div></article>
+        <article class="info-card"><div class="info-label">الاتصال</div><div class="info-value" id="connection-state">جارٍ انتظار Starling</div><div class="info-sub">حالة الاتصال بالسيرفر</div></article>
       </section>
-      <div class="footer">Horizon Control Studio</div>
+      <section class="panel inventory-panel" aria-label="إنفنتوري اللاعب">
+        <div class="inventory-title"><img src="https://mcasset.cloud/1.21.4/assets/minecraft/textures/item/chest.png" alt=""> إنفنتوري اللاعب</div>
+        <div class="inventory-content">
+          <div>
+            <div class="inventory-caption">العتاد واليدين</div>
+            <div class="equipment">
+              <div class="equipment-slot"><div class="mc-slot empty-slot" data-slot="helmet"></div><span>الخوذة</span></div>
+              <div class="equipment-slot"><div class="mc-slot empty-slot" data-slot="chestplate"></div><span>الصدر</span></div>
+              <div class="equipment-slot"><div class="mc-slot empty-slot" data-slot="leggings"></div><span>السروال</span></div>
+              <div class="equipment-slot"><div class="mc-slot empty-slot" data-slot="boots"></div><span>الحذاء</span></div>
+              <div class="equipment-slot"><div class="mc-slot empty-slot" data-slot="mainhand"></div><span>اليد الأساسية</span></div>
+              <div class="equipment-slot"><div class="mc-slot empty-slot" data-slot="offhand"></div><span>اليد الثانية</span></div>
+            </div>
+          </div>
+          <div>
+            <div class="inventory-section">
+              <div class="inventory-caption">الحقيبة — 27 خانة</div>
+              <div class="slot-grid" id="player-inventory" aria-label="خانات الحقيبة"></div>
+            </div>
+            <div class="inventory-section">
+              <div class="inventory-caption">الشريط السريع — 9 خانات</div>
+              <div class="slot-grid" id="player-hotbar" aria-label="الشريط السريع"></div>
+            </div>
+          </div>
+        </div>
+        <div class="ender-section">
+          <div class="ender-heading"><img src="https://mcasset.cloud/1.21.4/assets/minecraft/textures/item/ender_chest.png" alt=""> صندوق الإندر — 27 خانة</div>
+          <div class="slot-grid" id="ender-inventory" aria-label="محتويات صندوق الإندر"></div>
+        </div>
+        <div class="inventory-note" id="inventory-state">الخانات تنتظر بيانات الإنفنتوري من Starling — لا توجد عناصر معروضة بشكل افتراضي.</div>
+      </section>
+      <div class="footer">Horizon Control — Starling</div>
     </main>
   </div>
   <script>
@@ -184,6 +253,20 @@ const STUDIO_HTML = String.raw`<!doctype html>
         button.classList.add('active');
       });
     });
+    const makeSlots = (id, count) => {
+      const root = document.getElementById(id);
+      if (!root) return;
+      root.replaceChildren();
+      for (let i = 0; i < count; i++) {
+        const slot = document.createElement('div');
+        slot.className = 'mc-slot empty-slot';
+        slot.setAttribute('aria-label', 'خانة فارغة ' + (i + 1));
+        root.appendChild(slot);
+      }
+    };
+    makeSlots('player-inventory', 27);
+    makeSlots('player-hotbar', 9);
+    makeSlots('ender-inventory', 27);
   </script>
 </body>
 </html>
