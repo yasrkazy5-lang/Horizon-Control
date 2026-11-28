@@ -158,7 +158,7 @@ class StarlingBotAdapter {
       inventory: results[2].status === 'fulfilled' ? results[2].value : { error: results[2].reason.message }
     };
   }
-  action(name, args) {
+  async action(name, args) {
     args = args || {};
     const num = (v, label) => {
       const n = Number(v);
