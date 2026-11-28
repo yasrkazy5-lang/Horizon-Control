@@ -219,6 +219,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
     }
 
 
+    .player-showcase{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 0 16px;padding:12px 16px;border:1.5px solid rgba(255,255,255,.88);border-radius:12px;background:rgba(247,250,251,.45);min-height:112px}.player-showcase-info{display:flex;align-items:center;gap:12px;min-width:0}.player-showcase-face{width:64px;height:64px;object-fit:cover;image-rendering:pixelated;border:1px solid #aab9be;border-radius:8px;background:#d2dfe3}.player-showcase-name{font-size:15px;font-weight:750;overflow-wrap:anywhere}.player-showcase-caption{margin-top:4px;color:var(--muted);font-size:11px}.player-showcase-body{width:76px;height:104px;object-fit:contain;object-position:center bottom;flex:0 0 auto}.player-showcase-fallback{color:var(--muted);font-size:11px;max-width:92px;text-align:center}.player-row-avatar-wrap{width:42px;height:42px;flex:0 0 42px}@media(max-width:390px){.player-showcase{padding:10px 12px}.player-showcase-face{width:54px;height:54px}.player-showcase-body{width:66px;height:92px}}
     .extra-info { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
     .extra-card { min-width:0; padding:16px 18px; border:1.5px solid rgba(255,255,255,.88); border-radius:12px; background:rgba(247,250,251,.42); }
     .extra-label { color:var(--muted); font-size:12px; margin-bottom:8px; }
@@ -319,6 +320,11 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <div class="page-title">معلومات Starling</div>
         <div class="connection"><span class="dot" id="connection-dot"></span><span id="connection-label">جارٍ الاتصال بـ Starling...</span></div>
       </header>
+      <section class="player-showcase" aria-label="هوية اللاعب">
+        <div class="player-showcase-info"><img class="player-showcase-face" id="my-player-face" alt="وجه سكن اللاعب" loading="lazy" decoding="async"><div><div class="player-showcase-name" id="my-player-name">بانتظار اسم اللاعب</div><div class="player-showcase-caption">سكن اللاعب المتصل</div></div></div>
+        <img class="player-showcase-body" id="my-player-body" alt="شكل اللاعب ثلاثي الأبعاد" loading="lazy" decoding="async">
+        <div class="player-showcase-fallback" id="my-player-skin-note" hidden>بيانات السكن غير متاحة من Starling</div>
+      </section>
       <section class="info-grid" aria-label="معلومات اللاعب والعالم">
         <article class="info-card"><div class="info-label">اللاعب</div><div class="info-value" id="player-name">بانتظار بيانات اللعبة</div><div class="info-sub" id="player-state">الحالة غير متاحة</div></article>
         <article class="info-card"><div class="info-label">العالم والإحداثيات</div><div class="info-value" id="world-name">غير متصل بعالم</div><div class="info-sub" id="world-position">X: — | Y: — | Z: —</div></article>
@@ -408,22 +414,55 @@ const STUDIO_HTML = String.raw`<!doctype html>
     $('players-close')?.addEventListener('click',closePlayers);
     playersModal?.addEventListener('click',event => { if(event.target===playersModal) closePlayers(); });
     document.addEventListener('keydown',event => { if(event.key==='Escape') closePlayers(); });
+    const skinData = entry => {
+      if(!entry || typeof entry!=='object') return {};
+      const nested=first(entry,['skin','textures','profile','properties']) || {};
+      const raw=first(entry,['skin_texture','skinTexture','texture','texture_url','textureUrl','skin_url','skinUrl']) || first(nested,['url','value','texture','skinUrl']);
+      let hash=null;
+      if(typeof raw==='string') {
+        const marker='textures.minecraft.net/texture/';
+        const at=raw.indexOf(marker);
+        if(at>=0) hash=raw.slice(at+marker.length).split(/[?&#]/)[0];
+        else if(raw.length===64 && !raw.includes('/') && !raw.includes(':')) hash=raw;
+      }
+      const uuid=first(entry,['uuid','id','player_uuid','profile_id']) || first(nested,['uuid','id']);
+      return {hash,uuid};
+    };
+    const skinIdFor = (entry,name) => {
+      const data=skinData(entry);
+      if(data.hash) return 'texture:'+data.hash;
+      if(data.uuid && /^[0-9a-f-]{32,36}$/i.test(String(data.uuid))) return String(data.uuid);
+      return String(name||'').trim();
+    };
+    const skinImage = (entry,name,type,size) => {
+      const id=skinIdFor(entry,name);
+      return id ? 'https://skinrender.dev/render/'+encodeURIComponent(id)+'/'+type+'?size='+size+'&default=none' : '';
+    };
+    const setSkinImage = (img,entry,name,type,size,onMissing) => {
+      if(!img) return;
+      const url=skinImage(entry,name,type,size);
+      if(!url){img.hidden=true;if(onMissing)onMissing();return;}
+      img.hidden=false;
+      img.onerror=()=>{img.hidden=true;if(onMissing)onMissing();};
+      img.src=url;
+    };
     const renderPlayers = raw => {
       const root=$('players-list'); if(!root) return;
       root.replaceChildren();
       const players=Array.isArray(raw)?raw:[];
       show('players-open','اللاعبون المتصلون — '+players.length);
-      if(!players.length){ const empty=document.createElement('div'); empty.className='players-empty'; empty.textContent='قائمة اللاعبين غير متاحة من Starling حاليًا.'; root.appendChild(empty); return; }
+      if(!players.length){const empty=document.createElement('div');empty.className='players-empty';empty.textContent='قائمة اللاعبين غير متاحة من Starling حاليًا.';root.appendChild(empty);return;}
       players.forEach(entry=>{
         const name=typeof entry==='string'?entry:first(entry,['name','username','player','profile_name']);
-        if(!name) return;
-        const row=document.createElement('div'); row.className='player-row';
-        const avatar=document.createElement('img'); avatar.className='player-avatar'; avatar.alt='صورة '+name; avatar.loading='lazy'; avatar.decoding='async';
-        const fallback=document.createElement('div'); fallback.className='player-avatar-fallback'; fallback.textContent=String(name).slice(0,1).toUpperCase();
-        avatar.src='https://mc-heads.net/avatar/'+encodeURIComponent(String(name))+'/64';
-        avatar.onerror=()=>{avatar.replaceWith(fallback);};
-        row.appendChild(avatar);
-        const label=document.createElement('div'); label.className='player-row-name'; label.textContent=String(name); row.appendChild(label);
+        if(!name)return;
+        const row=document.createElement('div');row.className='player-row';
+        const wrap=document.createElement('div');wrap.className='player-row-avatar-wrap';
+        const avatar=document.createElement('img');avatar.className='player-avatar';avatar.alt='صورة '+name;avatar.loading='lazy';avatar.decoding='async';
+        const fallback=document.createElement('div');fallback.className='player-avatar-fallback';fallback.textContent=String(name).slice(0,1).toUpperCase();fallback.hidden=true;
+        wrap.appendChild(avatar);wrap.appendChild(fallback);
+        setSkinImage(avatar,entry,name,'face',64,()=>{fallback.hidden=false;});
+        row.appendChild(wrap);
+        const label=document.createElement('div');label.className='player-row-name';label.textContent=String(name);row.appendChild(label);
         root.appendChild(row);
       });
     };
@@ -566,6 +605,13 @@ const STUDIO_HTML = String.raw`<!doctype html>
       const server = first(status,['server']) || first(state,['server']) || {};
       const pos = first(player,['position','pos']) || first(state,['position','pos']);
       show('player-name', first(player,['name','username','profile_name']) || first(state,['player_name','username']) || first(server,['name']) && first(server,['name']) !== 'local' ? (first(player,['name','username','profile_name']) || first(state,['player_name','username']) || first(server,['name'])) : (Array.isArray(server.players) && server.players[0] ? server.players[0] : 'اسم اللاعب غير متاح في رد Starling'));
+      const ownEntry=Object.keys(player).length?player:(Array.isArray(server.players)?server.players.find(p=>typeof p==='object')||{}:{});
+      const ownName=first(player,['name','username','profile_name']) || first(state,['player_name','username']) || (Array.isArray(server.players)&&server.players[0]?(typeof server.players[0]==='string'?server.players[0]:first(server.players[0],['name','username'])):null) || 'اسم اللاعب غير متاح';
+      show('my-player-name',ownName);
+      const ownNote=$('my-player-skin-note');
+      setSkinImage($('my-player-face'),ownEntry,ownName,'face',128,()=>{if(ownNote){ownNote.hidden=false;ownNote.textContent='لم تصل بيانات سكن قابلة للعرض';}});
+      setSkinImage($('my-player-body'),ownEntry,ownName,'body',256,()=>{if(ownNote){ownNote.hidden=false;ownNote.textContent='سكن الكراك يحتاج texture يرسله Starling';}});
+
       show('player-state', first(state,['screen']) || first(status,['screen']) || 'حالة اللعبة متاحة');
       show('world-name', first(world,['name','world_name']) || first(state,['world_name','level_name']) || (first(server,['address']) === 'local' ? 'العالم المحلي' : first(server,['name'])) || 'اسم العالم غير متاح');
       const px = pos ? (pos.x ?? pos[0] ?? '—') : '—';
