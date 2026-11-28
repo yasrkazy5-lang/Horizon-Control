@@ -137,7 +137,6 @@ function run(control, name, args) {
       const item = id(args.item, 'item');
       const enchants = args.enchants;
       if (!Array.isArray(enchants) || enchants.length < 1 || enchants.length > 20) throw new Error('حدد من 1 إلى 20 تطويرًا');
-      awaitNotUsed:
       return (async () => {
         await control.request('select ' + item);
         const results = [];
