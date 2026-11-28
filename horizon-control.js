@@ -3913,7 +3913,6 @@ server.listen(WEB.port, WEB.host, () => {
 <title>Horizon Control</title>
 <style>
 
-/* تم استعادة واجهة MineBot الأصلية والتبويبات؛ لا تُخفِ أقسام الصفحة. */
 :root { --bg:#0b0f14; --bg2:#10161d; --card:#151c25; --card2:#1c2530; --text:#e9eef4; --muted:#8795a5; --ok:#35d07f; --bad:#ff5a5f; --warn:#ffb020; --accent:#5aa2ff; --accent2:#7c5cff; --line:#263241; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 body { margin:0; background:radial-gradient(1200px 600px at 80% -10%, #16233a 0%, var(--bg) 60%); color:var(--text); font-family:system-ui,"Segoe UI",Tahoma,sans-serif; font-size:15px; min-height:100vh; }
