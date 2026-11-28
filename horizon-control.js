@@ -204,13 +204,16 @@ const STUDIO_HTML = String.raw`<!doctype html>
     </aside>
     <main class="main">
       <header class="topline">
-        <div class="page-title">مساحة العمل</div>
-        <div class="connection"><span class="dot"></span><span>Starling — غير متصل</span></div>
+        <div class="page-title">معلومات Starling</div>
+        <div class="connection"><span class="dot" id="connection-dot"></span><span id="connection-label">جارٍ الاتصال بـ Starling...</span></div>
       </header>
       <section class="info-grid" aria-label="معلومات اللاعب والعالم">
-        <article class="info-card"><div class="info-label">اللاعب</div><div class="info-value" id="player-name">بانتظار بيانات Starling</div><div class="info-sub">اسم المستخدم والحالة</div></article>
-        <article class="info-card"><div class="info-label">العالم</div><div class="info-value" id="world-name">غير متاح حاليًا</div><div class="info-sub">العالم والإحداثيات والبعد</div></article>
-        <article class="info-card"><div class="info-label">الاتصال</div><div class="info-value" id="connection-state">جارٍ انتظار Starling</div><div class="info-sub">حالة الاتصال بالسيرفر</div></article>
+        <article class="info-card"><div class="info-label">اللاعب</div><div class="info-value" id="player-name">بانتظار بيانات اللعبة</div><div class="info-sub" id="player-state">الحالة غير متاحة</div></article>
+        <article class="info-card"><div class="info-label">العالم والإحداثيات</div><div class="info-value" id="world-name">غير متصل بعالم</div><div class="info-sub" id="world-position">X: — | Y: — | Z: —</div></article>
+        <article class="info-card"><div class="info-label">الصحة والجوع</div><div class="info-value" id="player-vitals">— / — ♥</div><div class="info-sub" id="player-food">الجوع: —</div></article>
+        <article class="info-card"><div class="info-label">السيرفر</div><div class="info-value" id="server-name">غير متصل</div><div class="info-sub" id="server-address">—</div></article>
+        <article class="info-card"><div class="info-label">أداء اللعبة</div><div class="info-value" id="game-fps">— FPS</div><div class="info-sub" id="game-screen">الشاشة: —</div></article>
+        <article class="info-card"><div class="info-label">العالم الحالي</div><div class="info-value" id="world-dimension">—</div><div class="info-sub" id="world-time">وقت العالم: —</div></article>
       </section>
       <section class="panel inventory-panel" aria-label="إنفنتوري اللاعب">
         <div class="inventory-title"><img src="https://mcasset.cloud/1.21.4/assets/minecraft/textures/item/chest.png" alt=""> إنفنتوري اللاعب</div>
@@ -238,10 +241,10 @@ const STUDIO_HTML = String.raw`<!doctype html>
           </div>
         </div>
         <div class="ender-section">
-          <div class="ender-heading"><img src="https://mcasset.cloud/1.21.4/assets/minecraft/textures/item/ender_chest.png" alt=""> صندوق الإندر — 27 خانة</div>
-          <div class="slot-grid" id="ender-inventory" aria-label="محتويات صندوق الإندر"></div>
+          <div class="ender-heading"><img src="https://mcasset.cloud/1.21.4/assets/minecraft/textures/item/ender_chest.png" alt=""> صندوق الإندر</div>
+          <div class="inventory-note">محتويات صندوق الإندر لا تظهر في أمر inventory العادي؛ سنربطها لاحقًا عند فتح الصندوق داخل العالم.</div>
         </div>
-        <div class="inventory-note" id="inventory-state">الخانات تنتظر بيانات الإنفنتوري من Starling — لا توجد عناصر معروضة بشكل افتراضي.</div>
+        <div class="inventory-note" id="inventory-state">بانتظار بيانات الإنفنتوري الحقيقية من Starling.</div>
       </section>
       <div class="footer">Horizon Control — Starling</div>
     </main>
@@ -253,20 +256,114 @@ const STUDIO_HTML = String.raw`<!doctype html>
         button.classList.add('active');
       });
     });
-    const makeSlots = (id, count) => {
-      const root = document.getElementById(id);
+    const $ = id => document.getElementById(id);
+    const show = (id, value) => { if ($(id)) $(id).textContent = value == null || value === '' ? '—' : String(value); };
+    const unwrap = value => value && typeof value === 'object' && value.data && typeof value.data === 'object' ? value.data : value;
+    const first = (obj, keys) => {
+      for (const key of keys) if (obj && obj[key] != null) return obj[key];
+      return null;
+    };
+    const fmtPos = p => {
+      if (Array.isArray(p)) return p.slice(0,3).join(' / ');
+      if (p && typeof p === 'object') return [p.x,p.y,p.z].map(v => v == null ? '—' : v).join(' / ');
+      return '—';
+    };
+    const createSlot = (stack, label) => {
+      const slot = document.createElement('div');
+      slot.className = 'mc-slot' + (stack ? '' : ' empty-slot');
+      if (stack) {
+        const item = String(first(stack, ['item','id','name','item_id']) || '');
+        const count = Number(first(stack, ['count','amount','size']) || 1);
+        const img = document.createElement('img');
+        const clean = item.replace(/^minecraft:/,'').replace(/[^a-z0-9_./-]/gi,'');
+        if (clean) {
+          img.src = 'https://mcasset.cloud/1.21.4/assets/minecraft/textures/item/' + clean + '.png';
+          img.alt = item;
+          img.onerror = () => { img.remove(); };
+          slot.appendChild(img);
+        }
+        if (count > 1) {
+          const badge = document.createElement('span');
+          badge.textContent = String(count);
+          badge.style.cssText = 'position:absolute;right:2px;bottom:0;color:white;text-shadow:1px 1px #222;font-size:12px;font-weight:700';
+          slot.appendChild(badge);
+        }
+        slot.title = item + (count > 1 ? ' × ' + count : '');
+      }
+      slot.setAttribute('aria-label', label || (stack ? 'عنصر' : 'خانة فارغة'));
+      return slot;
+    };
+    const renderGrid = (id, list, count, label) => {
+      const root = $(id);
       if (!root) return;
       root.replaceChildren();
-      for (let i = 0; i < count; i++) {
-        const slot = document.createElement('div');
-        slot.className = 'mc-slot empty-slot';
-        slot.setAttribute('aria-label', 'خانة فارغة ' + (i + 1));
-        root.appendChild(slot);
+      const entries = Array.isArray(list) ? list : [];
+      const bySlot = new Map(entries.map((v,i) => [Number(first(v,['slot','index','id']) ?? i),v]));
+      for (let i=0;i<count;i++) root.appendChild(createSlot(bySlot.get(i) || entries[i] || null, label + ' ' + (i+1)));
+    };
+    const renderEquipment = (inv, status) => {
+      const armor = first(inv,['armor','equipment','worn']) || {};
+      const fields = {
+        helmet: first(armor,['helmet','head']) || first(inv,['helmet']),
+        chestplate: first(armor,['chestplate','chest','body']) || first(inv,['chestplate']),
+        leggings: first(armor,['leggings','legs']) || first(inv,['leggings']),
+        boots: first(armor,['boots','feet']) || first(inv,['boots']),
+        mainhand: first(inv,['mainhand','main_hand','held']) || first(status,['held']),
+        offhand: first(inv,['offhand','off_hand']) || first(status,['offhand'])
+      };
+      for (const [key,value] of Object.entries(fields)) {
+        const root = document.querySelector('[data-slot="' + key + '"]');
+        if (root) root.replaceWith(createSlot(value, key));
       }
     };
-    makeSlots('player-inventory', 27);
-    makeSlots('player-hotbar', 9);
-    makeSlots('ender-inventory', 27);
+    const renderOverview = payload => {
+      const status = unwrap(payload.status || {});
+      const state = unwrap(payload.state || {});
+      const inv = unwrap(payload.inventory || {});
+      const player = first(state,['player']) || first(status,['player']) || {};
+      const world = first(state,['world']) || {};
+      const server = first(status,['server']) || first(state,['server']) || {};
+      const pos = first(player,['position','pos']) || first(state,['position','pos']);
+      show('player-name', first(player,['name','username','profile_name']) || first(state,['player_name','username']) || 'الاسم غير متاح من Starling');
+      show('player-state', first(state,['screen']) || first(status,['screen']) || 'متصل باللعبة');
+      show('world-name', first(world,['name','world_name']) || first(state,['world_name']) || 'عالم مفتوح');
+      show('world-position', 'X: ' + (pos && (pos.x ?? pos[0]) ?? '—') + ' | Y: ' + (pos && (pos.y ?? pos[1]) ?? '—') + ' | Z: ' + (pos && (pos.z ?? pos[2]) ?? '—'));
+      const health = first(player,['health']);
+      const maxHealth = first(player,['max_health','maxHealth']);
+      show('player-vitals', health == null ? '— / — ♥' : health + ' / ' + (maxHealth ?? '—') + ' ♥');
+      show('player-food', 'الجوع: ' + (first(player,['food','food_level']) ?? '—'));
+      show('server-name', first(server,['name','motd']) || (server && server.address ? 'متصل' : 'غير متصل'));
+      show('server-address', first(server,['address','host']) || 'لا يوجد عنوان سيرفر');
+      show('game-fps', (first(status,['fps']) ?? '—') + ' FPS');
+      show('game-screen', 'الشاشة: ' + (first(status,['screen']) || first(state,['screen']) || '—'));
+      show('world-dimension', first(state,['dimension']) || first(status,['dimension']) || '—');
+      show('world-time', 'وقت العالم: ' + (first(state,['day_time']) ?? first(status,['day_time']) ?? '—'));
+      const hotbar = first(inv,['hotbar','quickbar']) || [];
+      const main = first(inv,['main','inventory','items','slots']) || [];
+      renderGrid('player-hotbar', hotbar, 9, 'Hotbar');
+      renderGrid('player-inventory', main, 27, 'Inventory');
+      renderEquipment(inv,status);
+      show('inventory-state', 'تم جلب بيانات الإنفنتوري من Starling. بعض الخانات قد تظل فارغة إذا لم يرسل Starling عناصرها.');
+    };
+    let polling = false;
+    async function refreshStarling() {
+      if (polling) return;
+      polling = true;
+      try {
+        const response = await fetch('/api/starling/overview', {cache:'no-store'});
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(payload.error || 'تعذر قراءة بيانات Starling');
+        $('connection-dot').style.background = '#2eaa69';
+        show('connection-label','Starling متصل — تحديث مباشر');
+        renderOverview(payload);
+      } catch (error) {
+        $('connection-dot').style.background = '#d05a55';
+        show('connection-label','Starling غير متاح: ' + error.message);
+        show('inventory-state','لم تصل بيانات الإنفنتوري. تأكد أن Starling يعمل وأن Agent Control مفعّل.');
+      } finally { polling = false; }
+    }
+    refreshStarling();
+    setInterval(refreshStarling, 2500);
   </script>
 </body>
 </html>
@@ -419,6 +516,25 @@ app.get('/api/starling/status', async (_req, res) => {
   } catch (error) {
     res.status(503).json({ ok: false, error: error.message });
   }
+});
+
+app.get('/api/starling/overview', async (_req, res) => {
+  const results = await Promise.allSettled([
+    horizon.request('status'),
+    horizon.request('state'),
+    horizon.request('inventory')
+  ]);
+  const names = ['status','state','inventory'];
+  const output = {};
+  const errors = [];
+  results.forEach((result,index) => {
+    if (result.status === 'fulfilled') output[names[index]] = result.value;
+    else errors.push(names[index] + ': ' + result.reason.message);
+  });
+  if (!output.status && !output.state && !output.inventory) {
+    return res.status(503).json({ ok:false, error:errors.join(' | ') || 'Starling غير متاح' });
+  }
+  res.json({ ok:true, ...output, warnings:errors });
 });
 
 io.on('connection', socket => {
