@@ -162,6 +162,62 @@ const STUDIO_HTML = String.raw`<!doctype html>
       *, *:before, *:after { scroll-behavior:auto !important; transition:none !important; }
     }
 
+
+    /* Smooth edge-pinned slide-out drawer for every screen size. */
+    .app { display:block !important; min-height:100vh; }
+    .main { width:100%; min-height:100vh; padding-top:76px; transition:transform .38s cubic-bezier(.22,.8,.25,1), filter .3s ease; }
+    .sidebar {
+      position:fixed !important; z-index:80; top:0; right:0; bottom:0;
+      width:min(290px,82vw); height:100dvh; min-height:100dvh;
+      overflow-y:auto; padding:76px 18px 24px !important;
+      display:flex !important; flex-direction:column; gap:13px;
+      transform:translateX(105%); visibility:hidden;
+      transition:transform .42s cubic-bezier(.22,.8,.25,1), visibility .42s;
+      box-shadow:-18px 0 42px rgba(0,0,0,.22);
+      will-change:transform;
+    }
+    .sidebar.menu-open {
+      transform:translateX(0); visibility:visible;
+    }
+    .sidebar .nav, .sidebar.menu-hidden .nav {
+      display:flex !important; flex:0 0 auto; min-height:62px;
+      opacity:0; transform:translateX(18px);
+      transition:opacity .24s ease, transform .32s cubic-bezier(.22,.8,.25,1);
+    }
+    .sidebar.menu-open .nav { opacity:1; transform:translateX(0); }
+    .sidebar.menu-open .nav:nth-of-type(2) { transition-delay:.04s; }
+    .sidebar.menu-open .nav:nth-of-type(3) { transition-delay:.08s; }
+    .sidebar.menu-open .nav:nth-of-type(4) { transition-delay:.12s; }
+    .sidebar.menu-open .nav:nth-of-type(5) { transition-delay:.16s; }
+    .sidebar.menu-open .nav:nth-of-type(6) { transition-delay:.20s; }
+    .brand-row { position:absolute; top:10px; right:12px; left:12px; min-height:48px; margin:0 !important; }
+    .brand-row .brand { justify-content:flex-start; }
+    .menu-toggle {
+      position:fixed !important; top:12px; right:12px; z-index:100;
+      width:46px; height:46px; border-radius:8px;
+      transition:transform .25s ease, background .25s ease, border-radius .25s ease;
+    }
+    .menu-toggle:active { transform:scale(.9); }
+    .menu-toggle[aria-expanded="true"] { background:#536a73; border-color:#c5d2d6; }
+    .menu-backdrop {
+      position:fixed; inset:0; z-index:70; background:rgba(13,24,29,.42);
+      opacity:0; visibility:hidden; transition:opacity .35s ease, visibility .35s;
+      backdrop-filter:blur(2px);
+    }
+    .menu-backdrop.visible { opacity:1; visibility:visible; }
+    @media (max-width:700px) {
+      .app { display:block !important; }
+      .sidebar { display:flex !important; grid-template-columns:none !important; }
+      .sidebar .nav { display:flex !important; min-height:58px; padding:8px 12px; font-size:14px; }
+      .sidebar.menu-open { grid-template-columns:none !important; }
+      .main { padding:76px 16px 28px; }
+      .topline { padding-inline-end:48px; }
+    }
+    @media (max-width:390px) {
+      .sidebar { width:min(280px,86vw); }
+      .main { padding-inline:12px; }
+    }
+
     .info-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; }
     .info-card { min-width:0; min-height:138px; padding:18px 20px; border:2px solid var(--panel-border); border-radius:14px; background:var(--panel); }
     .info-label { color:var(--muted); font-size:13px; margin-bottom:12px; }
@@ -228,6 +284,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/iron_sword.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">القتال</span><span class="nav-status">قادمون</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone_torch.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الإعدادات</span><span class="nav-status">قادمون</span></button>
     </aside>
+    <div class="menu-backdrop" id="menu-backdrop" aria-hidden="true"></div>
     <main class="main">
       <header class="topline">
         <div class="page-title">معلومات Starling</div>
@@ -278,15 +335,20 @@ const STUDIO_HTML = String.raw`<!doctype html>
   <script>
     const sidebar = document.getElementById('main-sidebar');
     const menuToggle = document.getElementById('menu-toggle');
-    if (menuToggle && sidebar) menuToggle.addEventListener('click', () => {
-      const mobile = window.matchMedia('(max-width:700px)').matches;
-      const opened = mobile
-        ? sidebar.classList.toggle('menu-open')
-        : !sidebar.classList.toggle('menu-hidden');
+    const menuBackdrop = document.getElementById('menu-backdrop');
+    const setMenuOpen = opened => {
+      if (!sidebar || !menuToggle) return;
+      sidebar.classList.toggle('menu-open', opened);
+      sidebar.classList.remove('menu-hidden');
+      if (menuBackdrop) menuBackdrop.classList.toggle('visible', opened);
       menuToggle.setAttribute('aria-expanded', String(opened));
       menuToggle.setAttribute('aria-label', opened ? 'إغلاق القائمة' : 'فتح القائمة');
       menuToggle.textContent = opened ? '×' : '☰';
+    };
+    if (menuToggle && sidebar) menuToggle.addEventListener('click', () => {
+      setMenuOpen(!sidebar.classList.contains('menu-open'));
     });
+    if (menuBackdrop) menuBackdrop.addEventListener('click', () => setMenuOpen(false));
     document.querySelectorAll('.nav:not(:disabled)').forEach(button => {
       button.addEventListener('click', () => {
         document.querySelectorAll('.nav').forEach(item => item.classList.remove('active'));
@@ -294,8 +356,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
         const title = button.dataset.title || 'معلومات Starling';
         const titleNode = document.querySelector('.page-title');
         if (titleNode) titleNode.textContent = title;
-        if (sidebar) { sidebar.classList.remove('menu-open'); sidebar.classList.remove('menu-hidden'); }
-        if (menuToggle) { menuToggle.textContent = '☰'; menuToggle.setAttribute('aria-expanded','false'); }
+        setMenuOpen(false);
       });
     });
     const $ = id => document.getElementById(id);
