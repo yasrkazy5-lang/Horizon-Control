@@ -313,7 +313,11 @@ const STUDIO_HTML = String.raw`<!doctype html>
       };
       for (const [key,value] of Object.entries(fields)) {
         const root = document.querySelector('[data-slot="' + key + '"]');
-        if (root) root.replaceWith(createSlot(value, key));
+        if (root) {
+          const replacement = createSlot(value, key);
+          replacement.dataset.slot = key;
+          root.replaceWith(replacement);
+        }
       }
     };
     const renderOverview = payload => {
@@ -327,7 +331,10 @@ const STUDIO_HTML = String.raw`<!doctype html>
       show('player-name', first(player,['name','username','profile_name']) || first(state,['player_name','username']) || 'الاسم غير متاح من Starling');
       show('player-state', first(state,['screen']) || first(status,['screen']) || 'متصل باللعبة');
       show('world-name', first(world,['name','world_name']) || first(state,['world_name']) || 'عالم مفتوح');
-      show('world-position', 'X: ' + (pos && (pos.x ?? pos[0]) ?? '—') + ' | Y: ' + (pos && (pos.y ?? pos[1]) ?? '—') + ' | Z: ' + (pos && (pos.z ?? pos[2]) ?? '—'));
+      const px = pos ? (pos.x ?? pos[0] ?? '—') : '—';
+      const py = pos ? (pos.y ?? pos[1] ?? '—') : '—';
+      const pz = pos ? (pos.z ?? pos[2] ?? '—') : '—';
+      show('world-position', 'X: ' + px + ' | Y: ' + py + ' | Z: ' + pz);
       const health = first(player,['health']);
       const maxHealth = first(player,['max_health','maxHealth']);
       show('player-vitals', health == null ? '— / — ♥' : health + ' / ' + (maxHealth ?? '—') + ' ♥');
