@@ -67,20 +67,72 @@
     .panel-heading { color:#62747d; font-size:13px; font-weight:600; }
     .empty { height:100%; display:flex; align-items:center; justify-content:center; color:#a0afb5; font-size:13px; }
     .footer { color:#87969d; font-size:11px; padding:0 3px; }
-    @media (max-width:800px) {
+    /* Medium screens: keep the studio layout while reducing side panels. */
+    @media (max-width:1100px) {
+      .app { grid-template-columns:210px minmax(0,1fr); }
+      .sidebar { padding:22px 15px; }
+      .main { padding:24px 22px; }
+      .layout { grid-template-columns:minmax(0,1.8fr) minmax(190px,.9fr); gap:16px; }
+      .bottom { gap:16px; }
+    }
+
+    /* Phones and narrow tablets: compact navigation and stacked work panels. */
+    @media (max-width:700px) {
       body { overflow:auto; }
-      .app { grid-template-columns:76px minmax(0,1fr); }
-      .sidebar { padding:18px 10px; gap:12px; }
-      .brand { justify-content:center; padding:0; font-size:0; margin-bottom:12px; }
+      .app { grid-template-columns:68px minmax(0,1fr); min-height:100dvh; }
+      .sidebar {
+        position:sticky; top:0; height:100dvh; min-height:100dvh;
+        padding:15px 8px; gap:10px; align-self:start;
+      }
+      .brand {
+        height:48px; justify-content:center; padding:0; font-size:0;
+        margin-bottom:10px;
+      }
       .brand:after { content:"H"; font-size:20px; font-weight:750; }
-      .nav { min-height:52px; padding:0; text-align:center; font-size:0; }
-      .nav:after { content:attr(data-short); font-size:12px; }
-      .main { padding:18px 14px; gap:14px; }
-      .layout { grid-template-columns:minmax(0,1fr); grid-template-rows:260px 150px auto; gap:14px; }
+      .nav {
+        min-height:48px; padding:0 2px; text-align:center;
+        font-size:0; border-radius:11px;
+      }
+      .nav:after { content:attr(data-short); font-size:10px; }
+      .main { min-height:100dvh; padding:16px 12px; gap:13px; }
+      .topline { height:auto; min-height:42px; align-items:flex-start; flex-direction:column; gap:7px; }
+      .page-title { font-size:17px; }
+      .connection { font-size:12px; }
+      .layout {
+        flex:none; min-height:0; display:grid;
+        grid-template-columns:minmax(0,1fr);
+        grid-template-rows: minmax(230px,42vh) 145px auto;
+        gap:12px;
+      }
+      .panel { padding:14px; border-width:1.5px; border-radius:11px; }
       .work { grid-column:1; grid-row:1; }
       .properties { grid-column:1; grid-row:2; }
-      .bottom { grid-column:1; grid-row:3; grid-template-columns:1fr; gap:14px; }
-      .bottom .panel { min-height:120px; }
+      .bottom {
+        grid-column:1; grid-row:3;
+        display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;
+      }
+      .bottom .panel { min-height:112px; }
+      .bottom .panel:last-child { grid-column:1 / -1; }
+      .footer { padding:4px 2px 12px; }
+    }
+
+    /* Very narrow phones: prevent labels and cards from squeezing. */
+    @media (max-width:380px) {
+      .app { grid-template-columns:58px minmax(0,1fr); }
+      .sidebar { padding-inline:6px; }
+      .nav:after { font-size:9px; }
+      .main { padding-inline:9px; }
+      .bottom { grid-template-columns:minmax(0,1fr); }
+      .bottom .panel:last-child { grid-column:auto; }
+    }
+
+    /* Desktop height handling and reduced-motion accessibility. */
+    @media (min-width:701px) and (min-height:650px) {
+      .main { min-height:100vh; }
+      .layout { min-height:520px; }
+    }
+    @media (prefers-reduced-motion:reduce) {
+      *, *:before, *:after { scroll-behavior:auto !important; transition:none !important; }
     }
   </style>
 </head>
