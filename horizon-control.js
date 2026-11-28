@@ -330,6 +330,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
       if (!root) return;
       root.replaceChildren();
       const entries = asEntries(list);
+      const hasSlotIds = entries.some(value => value && first(value,['slot','index','inventory_slot']) != null);
       const bySlot = new Map();
       entries.forEach((value,index) => {
         if (!value) return;
@@ -337,9 +338,13 @@ const STUDIO_HTML = String.raw`<!doctype html>
         const key = rawSlot == null ? index : Number(rawSlot);
         bySlot.set(key, value);
       });
+      const absoluteMainSlots = slotOffset === 0 && hasSlotIds &&
+        [...bySlot.keys()].some(key => key >= 9 && key <= 35) &&
+        ![...bySlot.keys()].some(key => key >= 0 && key <= 8);
+      const offset = slotOffset || (absoluteMainSlots ? 9 : 0);
       for (let i=0;i<count;i++) {
-        const value = bySlot.has(i + slotOffset) ? bySlot.get(i + slotOffset)
-          : (slotOffset === 0 && bySlot.has(i) ? bySlot.get(i) : entries[i] || null);
+        const key = i + offset;
+        const value = hasSlotIds ? (bySlot.get(key) || null) : (entries[i] || null);
         root.appendChild(createSlot(value, label + ' ' + (i+1)));
       }
     };
@@ -395,9 +400,10 @@ const STUDIO_HTML = String.raw`<!doctype html>
       if (!hotbar && Array.isArray(main) && main.length >= 36) {
         const all = main;
         const slotOf = (entry,index) => Number(first(entry,['slot','index','inventory_slot']) ?? index);
-        hotbar = all.filter((entry,index) => entry && slotOf(entry,index) >= 0 && slotOf(entry,index) <= 8);
-        main = all.filter((entry,index) => entry && slotOf(entry,index) >= 9 && slotOf(entry,index) <= 35)
-          .map(entry => ({...entry, slot:Number(first(entry,['slot','index','inventory_slot'])) - 9}));
+        hotbar = all.map((entry,index) => entry && slotOf(entry,index) >= 0 && slotOf(entry,index) <= 8
+          ? ({...entry, slot:slotOf(entry,index)}) : null).filter(Boolean);
+        main = all.map((entry,index) => entry && slotOf(entry,index) >= 9 && slotOf(entry,index) <= 35
+          ? ({...entry, slot:slotOf(entry,index)}) : null).filter(Boolean);
       } else if (!hotbar && main && !Array.isArray(main) && typeof main === 'object') {
         const entries = asEntries(main);
         if (entries.some((entry,index) => Number(first(entry,['slot','index','inventory_slot']) ?? index) >= 9)) {
