@@ -721,11 +721,12 @@ const STUDIO_HTML = String.raw`<!doctype html>
     let controlBusy = false;
     document.querySelectorAll('.control-btn[data-action]').forEach(button => {
       button.addEventListener('click', async () => {
-        if (controlBusy) return;
-        controlBusy = true;
+        const isStop = button.dataset.action === 'stop';
+        if (controlBusy && !isStop) return;
+        if (!isStop) controlBusy = true;
         const buttons = Array.from(document.querySelectorAll('.control-btn[data-action]'));
-        buttons.forEach(item => item.disabled = true);
-        if (controlFeedback) controlFeedback.textContent = 'جارٍ تنفيذ الأمر...';
+        buttons.forEach(item => item.disabled = controlBusy && item.dataset.action !== 'stop');
+        if (controlFeedback) controlFeedback.textContent = isStop ? 'جارٍ إيقاف الحركة...' : 'جارٍ تنفيذ الأمر...';
         try {
           const response = await fetch('/api/control/action', {
             method: 'POST',
@@ -746,8 +747,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
         } catch (error) {
           if (controlFeedback) controlFeedback.textContent = 'فشل التحكم: ' + error.message;
         } finally {
-          controlBusy = false;
-          buttons.forEach(item => item.disabled = false);
+          if (!isStop) controlBusy = false;
+          buttons.forEach(item => item.disabled = controlBusy && item.dataset.action !== 'stop');
         }
       });
     });
@@ -1033,15 +1034,15 @@ app.post('/api/control/action', async (req, res) => {
   const action = req.body && req.body.action;
   const command = CONTROL_ACTIONS[action];
   if (!command) return res.status(400).json({ ok: false, error: 'أمر تحكم غير معروف' });
-  if (controlActionBusy) return res.status(409).json({ ok: false, error: 'انتظر انتهاء الحركة الحالية' });
-  controlActionBusy = true;
+  if (controlActionBusy && action !== 'stop') return res.status(409).json({ ok: false, error: 'انتظر انتهاء الحركة الحالية' });
+  if (action !== 'stop') controlActionBusy = true;
   try {
     const data = await horizon.request(command, 7000);
     res.json({ ok: true, action, data });
   } catch (error) {
     res.status(503).json({ ok: false, error: error.message });
   } finally {
-    controlActionBusy = false;
+    if (action !== 'stop') controlActionBusy = false;
   }
 });
 
