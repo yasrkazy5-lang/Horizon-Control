@@ -37,25 +37,25 @@ const STUDIO_HTML = String.raw`<!doctype html>
       color:var(--ink);
       font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;
     }
-    .app { display:grid; grid-template-columns:248px minmax(0,1fr); min-height:100vh; }
+    .app { display:grid; grid-template-columns:280px minmax(0,1fr); min-height:100vh; }
     .sidebar {
-      min-height:100vh; padding:28px 20px; background:var(--sidebar);
-      display:flex; flex-direction:column; gap:13px;
+      min-height:100vh; padding:30px 22px; background:var(--sidebar);
+      display:flex; flex-direction:column; gap:16px;
     }
     .brand {
-      height:56px; display:flex; align-items:center; padding:0 14px;
-      color:#edf3f5; font-size:17px; font-weight:650; letter-spacing:.2px;
-      margin-bottom:22px;
+      min-height:64px; display:flex; align-items:center; padding:0 16px;
+      color:#edf3f5; font-size:18px; font-weight:650; letter-spacing:.2px;
+      margin-bottom:24px;
     }
     .nav {
-      width:100%; min-height:60px; border:1px solid rgba(231,241,245,.72);
-      border-radius:13px; background:var(--sidebar-button); color:#e9f0f2;
-      text-align:right; padding:0 17px; font:500 15px system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif; cursor:pointer;
+      width:100%; min-height:68px; border:1px solid rgba(231,241,245,.72);
+      border-radius:14px; background:var(--sidebar-button); color:#e9f0f2;
+      text-align:right; padding:0 20px; font:500 16px system-ui,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif; cursor:pointer;
       transition:background .15s,border-color .15s,color .15s;
     }
     .nav:hover { background:#4b5d66; }
     .nav.active { background:var(--sidebar-active); color:#273841; border-color:#fff; }
-    .main { min-width:0; min-height:100vh; padding:30px 3.4vw; display:flex; flex-direction:column; gap:22px; }
+    .main { min-width:0; min-height:100vh; padding:34px clamp(28px,4vw,64px); display:flex; flex-direction:column; gap:26px; }
     .topline { height:48px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
     .page-title { font-size:19px; font-weight:650; }
     .connection { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:13px; }
@@ -70,71 +70,73 @@ const STUDIO_HTML = String.raw`<!doctype html>
       min-width:0; min-height:0; border:2px solid var(--panel-border);
       border-radius:13px; background:var(--panel);
       box-shadow:0 2px 10px rgba(55,76,86,.035);
-      padding:18px 20px;
+      padding:22px 24px;
     }
     .work { grid-column:1; grid-row:1; }
     .properties { grid-column:2; grid-row:1; }
-    .bottom { grid-column:1 / -1; grid-row:2; display:grid; grid-template-columns:1fr 1.12fr .9fr; gap:22px; }
+    .bottom { grid-column:1 / -1; grid-row:2; display:grid; grid-template-columns:1fr 1.12fr .9fr; gap:26px; }
     .panel-heading { color:#62747d; font-size:13px; font-weight:600; }
     .empty { height:100%; display:flex; align-items:center; justify-content:center; color:#a0afb5; font-size:13px; }
     .footer { color:#87969d; font-size:11px; padding:0 3px; }
-    /* Medium screens: keep the studio layout while reducing side panels. */
-    @media (max-width:1100px) {
-      .app { grid-template-columns:210px minmax(0,1fr); }
-      .sidebar { padding:22px 15px; }
-      .main { padding:24px 22px; }
-      .layout { grid-template-columns:minmax(0,1.8fr) minmax(190px,.9fr); gap:16px; }
-      .bottom { gap:16px; }
+    /* Medium screens keep comfortable controls and usable workspace width. */
+    @media (max-width:1100px) and (min-width:701px) {
+      .app { grid-template-columns:230px minmax(0,1fr); }
+      .sidebar { padding:24px 16px; gap:13px; }
+      .nav { min-height:60px; }
+      .main { padding:26px 24px; }
+      .layout { grid-template-columns:minmax(0,1.8fr) minmax(220px,1fr); gap:18px; }
+      .bottom { gap:18px; }
     }
 
-    /* Phones and narrow tablets: compact navigation and stacked work panels. */
+    /* Mobile: full-width workspace and a roomy 3-by-2 navigation grid. */
     @media (max-width:700px) {
       body { overflow:auto; }
-      .app { grid-template-columns:68px minmax(0,1fr); min-height:100dvh; }
+      .app { display:flex; flex-direction:column; min-height:100dvh; }
       .sidebar {
-        position:sticky; top:0; height:100dvh; min-height:100dvh;
-        padding:15px 8px; gap:10px; align-self:start;
+        position:relative; top:auto; width:100%; height:auto; min-height:0;
+        padding:14px 14px 16px; gap:10px; display:grid;
+        grid-template-columns:repeat(3,minmax(0,1fr));
       }
       .brand {
-        height:48px; justify-content:center; padding:0; font-size:0;
-        margin-bottom:10px;
+        grid-column:1 / -1; min-height:48px; height:48px;
+        justify-content:flex-start; padding:0 8px; font-size:17px;
+        margin:0 0 4px;
       }
-      .brand:after { content:"H"; font-size:20px; font-weight:750; }
+      .brand:after { content:none; }
       .nav {
-        min-height:48px; padding:0 2px; text-align:center;
-        font-size:0; border-radius:11px;
+        min-height:54px; padding:8px 5px; text-align:center;
+        font-size:13px; border-radius:12px; line-height:1.35;
       }
-      .nav:after { content:attr(data-short); font-size:10px; }
-      .main { min-height:100dvh; padding:16px 12px; gap:13px; }
-      .topline { height:auto; min-height:42px; align-items:flex-start; flex-direction:column; gap:7px; }
-      .page-title { font-size:17px; }
+      .nav:after { content:none; }
+      .main { width:100%; min-height:0; padding:20px 16px 28px; gap:18px; }
+      .topline { height:auto; min-height:48px; align-items:center; flex-direction:row; gap:12px; }
+      .page-title { font-size:18px; }
       .connection { font-size:12px; }
       .layout {
         flex:none; min-height:0; display:grid;
         grid-template-columns:minmax(0,1fr);
-        grid-template-rows: minmax(230px,42vh) 145px auto;
-        gap:12px;
+        grid-template-rows:minmax(300px,44vh) minmax(170px,auto) auto;
+        gap:16px;
       }
-      .panel { padding:14px; border-width:1.5px; border-radius:11px; }
+      .panel { padding:18px; border-width:1.5px; border-radius:13px; }
       .work { grid-column:1; grid-row:1; }
       .properties { grid-column:1; grid-row:2; }
       .bottom {
         grid-column:1; grid-row:3;
-        display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;
+        display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px;
       }
-      .bottom .panel { min-height:112px; }
+      .bottom .panel { min-height:140px; }
       .bottom .panel:last-child { grid-column:1 / -1; }
       .footer { padding:4px 2px 12px; }
     }
 
-    /* Very narrow phones: prevent labels and cards from squeezing. */
-    @media (max-width:380px) {
-      .app { grid-template-columns:58px minmax(0,1fr); }
-      .sidebar { padding-inline:6px; }
-      .nav:after { font-size:9px; }
-      .main { padding-inline:9px; }
+    @media (max-width:390px) {
+      .sidebar { padding-inline:10px; }
+      .nav { min-height:52px; font-size:12px; }
+      .main { padding-inline:12px; }
       .bottom { grid-template-columns:minmax(0,1fr); }
       .bottom .panel:last-child { grid-column:auto; }
+      .topline { align-items:flex-start; flex-direction:column; }
     }
 
     /* Desktop height handling and reduced-motion accessibility. */
