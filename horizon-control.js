@@ -218,6 +218,29 @@ const STUDIO_HTML = String.raw`<!doctype html>
       .main { padding-inline:12px; }
     }
 
+
+    .extra-info { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+    .extra-card { min-width:0; padding:16px 18px; border:1.5px solid rgba(255,255,255,.88); border-radius:12px; background:rgba(247,250,251,.42); }
+    .extra-label { color:var(--muted); font-size:12px; margin-bottom:8px; }
+    .extra-value { font-size:15px; font-weight:650; overflow-wrap:anywhere; }
+    .players-open { margin-top:10px; padding:7px 12px; border:1px solid #a9bac0; border-radius:7px; background:#e9f0f2; color:#31434b; font:600 12px system-ui; cursor:pointer; }
+    .players-open:active { transform:scale(.97); }
+    .players-modal { position:fixed; inset:0; z-index:130; display:flex; align-items:center; justify-content:center; padding:18px; background:rgba(12,22,27,.58); opacity:0; visibility:hidden; transition:opacity .22s ease,visibility .22s; }
+    .players-modal.open { opacity:1; visibility:visible; }
+    .players-dialog { width:min(430px,100%); max-height:min(78dvh,620px); display:flex; flex-direction:column; overflow:hidden; border:2px solid #dce7ea; border-radius:13px; background:#e5eef1; box-shadow:0 18px 50px rgba(0,0,0,.3); transform:translateY(16px) scale(.98); transition:transform .24s ease; }
+    .players-modal.open .players-dialog { transform:translateY(0) scale(1); }
+    .players-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:15px 17px; border-bottom:1px solid rgba(80,105,115,.2); }
+    .players-head strong { font-size:15px; }
+    .players-close { width:34px; height:34px; border:1px solid #9aabb1; border-radius:6px; background:#d2dfe3; color:#263740; font-size:20px; cursor:pointer; }
+    .players-list { overflow-y:auto; overscroll-behavior:contain; padding:10px; }
+    .player-row { display:flex; align-items:center; gap:12px; min-height:62px; padding:8px 10px; border-bottom:1px solid rgba(80,105,115,.14); }
+    .player-avatar { width:42px; height:42px; flex:0 0 42px; border:1px solid #aab9be; border-radius:5px; background:#d2dfe3; object-fit:cover; image-rendering:pixelated; }
+    .player-avatar-fallback { width:42px; height:42px; flex:0 0 42px; display:grid; place-items:center; border:1px solid #aab9be; border-radius:5px; background:#c6d4d9; color:#344750; font-weight:800; }
+    .player-row-name { font-size:14px; font-weight:650; overflow-wrap:anywhere; }
+    .players-empty { padding:28px 16px; text-align:center; color:#73858d; font-size:13px; }
+    @media (max-width:700px) { .extra-info { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } .extra-card { padding:13px; } }
+    @media (max-width:390px) { .extra-info { grid-template-columns:minmax(0,1fr); } }
+
     .info-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; }
     .info-card { min-width:0; min-height:138px; padding:18px 20px; border:2px solid var(--panel-border); border-radius:14px; background:var(--panel); }
     .info-label { color:var(--muted); font-size:13px; margin-bottom:12px; }
@@ -285,6 +308,12 @@ const STUDIO_HTML = String.raw`<!doctype html>
     </aside>
     <button class="menu-toggle" id="menu-toggle" type="button" aria-label="فتح القائمة" aria-expanded="false">☰</button>
     <div class="menu-backdrop" id="menu-backdrop" aria-hidden="true"></div>
+    <section class="players-modal" id="players-modal" aria-hidden="true">
+      <div class="players-dialog" role="dialog" aria-modal="true" aria-labelledby="players-title">
+        <div class="players-head"><strong id="players-title">اللاعبون المتصلون</strong><button class="players-close" id="players-close" type="button" aria-label="إغلاق">×</button></div>
+        <div class="players-list" id="players-list"><div class="players-empty">بانتظار بيانات اللاعبين من Starling.</div></div>
+      </div>
+    </section>
     <main class="main">
       <header class="topline">
         <div class="page-title">معلومات Starling</div>
@@ -294,9 +323,20 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <article class="info-card"><div class="info-label">اللاعب</div><div class="info-value" id="player-name">بانتظار بيانات اللعبة</div><div class="info-sub" id="player-state">الحالة غير متاحة</div></article>
         <article class="info-card"><div class="info-label">العالم والإحداثيات</div><div class="info-value" id="world-name">غير متصل بعالم</div><div class="info-sub" id="world-position">X: — | Y: — | Z: —</div></article>
         <article class="info-card"><div class="info-label">الصحة والجوع</div><div class="info-value" id="player-vitals">— / — ♥</div><div class="info-sub" id="player-food">الجوع: —</div></article>
-        <article class="info-card"><div class="info-label">السيرفر</div><div class="info-value" id="server-name">غير متصل</div><div class="info-sub" id="server-address">—</div></article>
+        <article class="info-card"><div class="info-label">السيرفر</div><div class="info-value" id="server-name">غير متصل</div><div class="info-sub" id="server-address">—</div><button class="players-open" id="players-open" type="button">اللاعبون المتصلون —</button></article>
         <article class="info-card"><div class="info-label">أداء اللعبة</div><div class="info-value" id="game-fps">— FPS</div><div class="info-sub" id="game-screen">الشاشة: —</div></article>
         <article class="info-card"><div class="info-label">العالم الحالي</div><div class="info-value" id="world-dimension">—</div><div class="info-sub" id="world-time">وقت العالم: —</div></article>
+      </section>
+      <section class="extra-info" aria-label="تفاصيل إضافية">
+        <article class="extra-card"><div class="extra-label">مستوى الخبرة XP</div><div class="extra-value" id="extra-xp">غير متاح</div></article>
+        <article class="extra-card"><div class="extra-label">Biome</div><div class="extra-value" id="extra-biome">غير متاح</div></article>
+        <article class="extra-card"><div class="extra-label">اتجاه اللاعب</div><div class="extra-value" id="extra-facing">غير متاح</div></article>
+        <article class="extra-card"><div class="extra-label">الطقس</div><div class="extra-value" id="extra-weather">غير متاح</div></article>
+        <article class="extra-card"><div class="extra-label">طور اللعب</div><div class="extra-value" id="extra-gamemode">غير متاح</div></article>
+        <article class="extra-card"><div class="extra-label">تأثيرات الجرعات</div><div class="extra-value" id="extra-effects">لا توجد بيانات</div></article>
+        <article class="extra-card"><div class="extra-label">Absorption</div><div class="extra-value" id="extra-absorption">غير متاح</div></article>
+        <article class="extra-card"><div class="extra-label">متانة الأدوات والدروع</div><div class="extra-value" id="extra-durability">غير متاح</div></article>
+        <article class="extra-card"><div class="extra-label">Ping / Latency</div><div class="extra-value" id="extra-ping">غير متاح</div></article>
       </section>
       <section class="panel inventory-panel" aria-label="إنفنتوري اللاعب">
         <div class="inventory-title"><span class="mc-chest-preview" aria-label="صندوق ثلاثي الأبعاد"><span class="mc-chest-cube"><span class="mc-chest-face mc-chest-front" style="background-image:url('/assets/minecraft/texture/chest_front.png')"></span><span class="mc-chest-face mc-chest-side" style="background-image:url('/assets/minecraft/texture/chest_side.png')"></span><span class="mc-chest-face mc-chest-top" style="background-image:url('/assets/minecraft/texture/chest_top.png')"></span></span></span> إنفنتوري اللاعب</div>
@@ -361,6 +401,58 @@ const STUDIO_HTML = String.raw`<!doctype html>
     });
     const $ = id => document.getElementById(id);
     const show = (id, value) => { if ($(id)) $(id).textContent = value == null || value === '' ? '—' : String(value); };
+    const playersModal = $('players-modal');
+    const openPlayers = () => { if(playersModal){ playersModal.classList.add('open'); playersModal.setAttribute('aria-hidden','false'); } };
+    const closePlayers = () => { if(playersModal){ playersModal.classList.remove('open'); playersModal.setAttribute('aria-hidden','true'); } };
+    $('players-open')?.addEventListener('click',openPlayers);
+    $('players-close')?.addEventListener('click',closePlayers);
+    playersModal?.addEventListener('click',event => { if(event.target===playersModal) closePlayers(); });
+    document.addEventListener('keydown',event => { if(event.key==='Escape') closePlayers(); });
+    const renderPlayers = raw => {
+      const root=$('players-list'); if(!root) return;
+      root.replaceChildren();
+      const players=Array.isArray(raw)?raw:[];
+      show('players-open','اللاعبون المتصلون — '+players.length);
+      if(!players.length){ const empty=document.createElement('div'); empty.className='players-empty'; empty.textContent='قائمة اللاعبين غير متاحة من Starling حاليًا.'; root.appendChild(empty); return; }
+      players.forEach(entry=>{
+        const name=typeof entry==='string'?entry:first(entry,['name','username','player','profile_name']);
+        if(!name) return;
+        const row=document.createElement('div'); row.className='player-row';
+        const avatar=document.createElement('img'); avatar.className='player-avatar'; avatar.alt='صورة '+name; avatar.loading='lazy'; avatar.decoding='async';
+        const fallback=document.createElement('div'); fallback.className='player-avatar-fallback'; fallback.textContent=String(name).slice(0,1).toUpperCase();
+        avatar.src='https://mc-heads.net/avatar/'+encodeURIComponent(String(name))+'/64';
+        avatar.onerror=()=>{avatar.replaceWith(fallback);};
+        row.appendChild(avatar);
+        const label=document.createElement('div'); label.className='player-row-name'; label.textContent=String(name); row.appendChild(label);
+        root.appendChild(row);
+      });
+    };
+    const valueFrom = (sources,keys) => {
+      for(const source of sources){ const value=first(source,keys); if(value!=null && value!=='') return value; }
+      return null;
+    };
+    const renderExtraInfo = (status,state,player,server,world,inv) => {
+      const sources=[player,state,status,server,world];
+      const xp=valueFrom(sources,['experience_level','xp_level','experienceLevel','level']);
+      const xpProgress=valueFrom(sources,['experience_progress','xp_progress','experienceProgress']);
+      show('extra-xp',xp==null?'غير متاح':String(xp)+(xpProgress==null?'':' — '+Math.round(Number(xpProgress)*100)+'%'));
+      show('extra-biome',valueFrom([world,player,state,status],['biome','biome_name','biomeName'])||'غير متاح');
+      const yaw=valueFrom([player,state,status],['yaw','rotation_yaw','heading']);
+      const facing=valueFrom([player,state,status],['facing','direction','cardinal_direction']);
+      show('extra-facing',facing|| (yaw==null?'غير متاح':String(yaw)+'°'));
+      show('extra-weather',valueFrom([world,state,status],['weather','weather_state','is_raining'])??'غير متاح');
+      show('extra-gamemode',valueFrom(sources,['game_mode','gamemode','gameMode'])||'غير متاح');
+      const effects=valueFrom([player,state,status],['effects','status_effects','potion_effects']);
+      show('extra-effects',Array.isArray(effects)?(effects.length?effects.map(e=>typeof e==='string'?e:first(e,['name','id','effect'])||'تأثير').join('، '):'لا توجد تأثيرات'):effects&&typeof effects==='object'?Object.keys(effects).join('، '):effects||'لا توجد بيانات');
+      show('extra-absorption',valueFrom(sources,['absorption','absorption_amount','absorptionAmount'])??'غير متاح');
+      const durability=[];
+      const collectDurability=(obj,label)=>{ if(!obj||typeof obj!=='object')return; const max=first(obj,['max_damage','maxDamage','max_durability']); const damage=first(obj,['damage','damage_value']); const remaining=first(obj,['durability','remaining_durability']); if(remaining!=null)durability.push(label+': '+remaining); else if(max!=null&&damage!=null)durability.push(label+': '+Math.max(0,Number(max)-Number(damage))+'/'+max); };
+      const armor=first(inv,['armor','equipment','worn'])||{};
+      for(const [key,label] of [['helmet','خوذة'],['chestplate','صدر'],['leggings','سروال'],['boots','حذاء']]) collectDurability(first(armor,[key])||first(inv,[key]),label);
+      collectDurability(first(inv,['mainhand','main_hand','held']),'اليد');
+      show('extra-durability',durability.length?durability.join(' | '):'غير متاح');
+      show('extra-ping',valueFrom([server,status,state],['ping','latency','ping_ms','latency_ms'])??'غير متاح');
+    };
     const unwrap = value => {
       let current = value;
       for (let i=0;i<4;i++) {
@@ -488,6 +580,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
       show('player-food', 'الجوع: ' + (food ?? 'غير متاح'));
       show('server-name', first(server,['name','motd']) || (server && server.address ? 'متصل' : 'غير متصل'));
       show('server-address', first(server,['address','host']) || 'لا يوجد عنوان سيرفر');
+      renderPlayers(first(server,['players','online_players','player_list']) || first(status,['players','online_players']) || []);
+      renderExtraInfo(status,state,player,server,world,inv);
       show('game-fps', (first(status,['fps']) ?? '—') + ' FPS');
       show('game-screen', 'الشاشة: ' + (first(status,['screen']) || first(state,['screen']) || '—'));
       show('world-dimension', first(status,['dimension']) || first(state,['dimension']) || '—');
