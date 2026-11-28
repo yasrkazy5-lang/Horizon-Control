@@ -218,7 +218,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <article class="info-card"><div class="info-label">العالم الحالي</div><div class="info-value" id="world-dimension">—</div><div class="info-sub" id="world-time">وقت العالم: —</div></article>
       </section>
       <section class="panel inventory-panel" aria-label="إنفنتوري اللاعب">
-        <div class="inventory-title"><img src="/assets/minecraft/item/chest.png" alt=""> إنفنتوري اللاعب</div>
+        <div class="inventory-title"><img src="/assets/minecraft/item/chest.png?v=26.3-r3" alt=""> إنفنتوري اللاعب</div>
         <div class="inventory-content">
           <div>
             <div class="inventory-caption">العتاد واليدين</div>
@@ -243,7 +243,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
           </div>
         </div>
         <div class="ender-section">
-          <div class="ender-heading"><img src="/assets/minecraft/item/ender_chest.png" alt=""> صندوق الإندر</div>
+          <div class="ender-heading"><img src="/assets/minecraft/item/ender_chest.png?v=26.3-r3" alt=""> صندوق الإندر</div>
           <div class="inventory-note">محتويات صندوق الإندر لا تظهر في أمر inventory العادي؛ سنربطها لاحقًا عند فتح الصندوق داخل العالم.</div>
         </div>
         <div class="inventory-note" id="inventory-state">بانتظار بيانات الإنفنتوري الحقيقية من Starling.</div>
@@ -296,7 +296,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
           img.onerror = () => {
             if (!triedBlock) {
               triedBlock = true;
-              img.src = '/assets/minecraft/block/' + clean + '.png';
+              img.src = '/assets/minecraft/block/' + clean + '.png?v=26.3-r3';
               return;
             }
             img.remove();
@@ -305,7 +305,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
             fallback.style.cssText = 'font-size:9px;font-weight:800;color:#fff;text-shadow:1px 1px #333;text-align:center;line-height:1.1;max-width:90%;overflow-wrap:anywhere';
             slot.appendChild(fallback);
           };
-          img.src = '/assets/minecraft/item/' + clean + '.png';
+          img.src = '/assets/minecraft/item/' + clean + '.png?v=26.3-r3';
           slot.appendChild(img);
         }
         if (count > 1) {
@@ -594,7 +594,7 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
   const cached = minecraftAssetCache.get(cacheKey);
   if (cached) {
     res.set('Content-Type', 'image/png');
-    res.set('Cache-Control', 'public, max-age=86400');
+    res.set('Cache-Control', 'no-store, max-age=0');
     return res.end(cached);
   }
 
