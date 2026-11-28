@@ -380,9 +380,9 @@ const STUDIO_HTML = String.raw`<!doctype html>
       const world = first(state,['world']) || {};
       const server = first(status,['server']) || first(state,['server']) || {};
       const pos = first(player,['position','pos']) || first(state,['position','pos']);
-      show('player-name', first(player,['name','username','profile_name']) || first(state,['player_name','username']) || 'اسم اللاعب غير متاح في رد Starling');
+      show('player-name', first(player,['name','username','profile_name']) || first(state,['player_name','username']) || first(server,['name']) && first(server,['name']) !== 'local' ? (first(player,['name','username','profile_name']) || first(state,['player_name','username']) || first(server,['name'])) : (Array.isArray(server.players) && server.players[0] ? server.players[0] : 'اسم اللاعب غير متاح في رد Starling'));
       show('player-state', first(state,['screen']) || first(status,['screen']) || 'حالة اللعبة متاحة');
-      show('world-name', first(world,['name','world_name']) || first(state,['world_name','level_name']) || 'اسم العالم غير متاح');
+      show('world-name', first(world,['name','world_name']) || first(state,['world_name','level_name']) || (first(server,['address']) === 'local' ? 'العالم المحلي' : first(server,['name'])) || 'اسم العالم غير متاح');
       const px = pos ? (pos.x ?? pos[0] ?? '—') : '—';
       const py = pos ? (pos.y ?? pos[1] ?? '—') : '—';
       const pz = pos ? (pos.z ?? pos[2] ?? '—') : '—';
