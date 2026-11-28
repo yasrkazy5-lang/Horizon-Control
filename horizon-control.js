@@ -87,7 +87,7 @@ class HorizonControl {
     if (!token) throw new Error('رمز مصادقة Starling غير موجود');
     return { host: config.host || '127.0.0.1', port, token };
   }
-  request(command) {
+  request(command, timeoutMs) {
     if (typeof command !== 'string' || !command.trim() || /[\r\n]/.test(command)) return Promise.reject(new Error('أمر Starling غير صالح'));
     let cfg;
     try { cfg = this.readConfig(); } catch (e) { return Promise.reject(e); }
@@ -101,7 +101,7 @@ class HorizonControl {
         socket.destroy();
         if (err) reject(err); else resolve(value);
       };
-      socket.setTimeout(this.timeout, () => finish(new Error('انتهت مهلة انتظار Starling')));
+      socket.setTimeout(Math.max(1000, Number(timeoutMs) || this.timeout), () => finish(new Error('انتهت مهلة انتظار Starling بعد ' + Math.ceil((Number(timeoutMs) || this.timeout) / 1000) + ' ثانية')));
       socket.once('error', e => finish(new Error('تعذر الاتصال بـ Starling: ' + e.message)));
       socket.once('connect', () => socket.write('auth ' + cfg.token + '\n' + command.trim() + '\n'));
       socket.on('data', chunk => {
@@ -198,8 +198,41 @@ class StarlingBotAdapter {
         return this.control.request('place ' + x + ' ' + y + ' ' + z + item);
       }
       case 'attack': {
-        const id = args.id === undefined || args.id === null || args.id === '' ? '' : ' ' + integer(args.id, 'id');
-        return this.control.request('attack' + id);
+        const radius = args.radius === undefined ? 32 : num(args.radius, 'radius');
+        if (radius <= 0 || radius > 64) throw new Error('نطاق البحث عن الوحوش يجب أن يكون بين 0 و64');
+        const timeout = args.timeout === undefined ? 45 : num(args.timeout, 'timeout');
+        if (timeout < 5 || timeout > 90) throw new Error('مدة القتال يجب أن تكون بين 5 و90 ثانية');
+        const inventory = await this.control.inventory();
+        const inventoryText = JSON.stringify(inventory).toLowerCase();
+        const swords = ['netherite_sword','diamond_sword','iron_sword','stone_sword','golden_sword','wooden_sword'];
+        let selectedSword = null;
+        for (const sword of swords) {
+          if (new RegExp('(?:minecraft:)?' + sword + '(?![a-z_])').test(inventoryText)) { selectedSword = sword; break; }
+        }
+        if (selectedSword) await this.control.request('select ' + selectedSword);
+        let id = args.id === undefined || args.id === null || args.id === '' ? null : integer(args.id, 'id');
+        let nearby = null;
+        if (id === null) {
+          nearby = await this.control.request('entities ' + radius);
+          const candidates = [], seen = new Set();
+          const walk = (v, depth) => {
+            if (!v || depth > 5) return;
+            if (Array.isArray(v)) { v.forEach(x => walk(x, depth + 1)); return; }
+            if (typeof v !== 'object') return;
+            const rawId = v.id !== undefined ? v.id : (v.entity_id !== undefined ? v.entity_id : v.entityId);
+            const type = String(v.type || v.kind || v.name || v.entity_type || '').toLowerCase();
+            if (rawId !== undefined && /^-?\d+$/.test(String(rawId)) && !seen.has(String(rawId))) {
+              const excluded = /(^|[:_])(item|experience_orb|xp_orb|player)([:_]|$)/.test(type);
+              if (!excluded) { seen.add(String(rawId)); candidates.push({ id: Number(rawId), type }); }
+            }
+            Object.keys(v).forEach(k => walk(v[k], depth + 1));
+          };
+          walk(nearby, 0);
+          if (!candidates.length) throw new Error('لم أجد وحشًا واضحًا في نتيجة فحص الكيانات: ' + JSON.stringify(nearby).slice(0, 1200));
+          id = candidates[0].id;
+        }
+        const hunt = await this.control.request('hunt ' + id + ' --timeout ' + timeout, (timeout + 8) * 1000);
+        return { ok: true, targetId: id, selectedSword, nearby, hunt, inventoryAfter: await this.control.inventory() };
       }
       case 'chat': {
         const message = String(args.message || '').trim();
@@ -228,33 +261,11 @@ class StarlingBotAdapter {
       case 'collect': {
         const radius = args.radius === undefined ? 8 : num(args.radius, 'radius');
         if (radius <= 0 || radius > 32) throw new Error('نطاق الجمع يجب أن يكون بين 0 و32');
-        let before = await this.control.status();
-        let screen = String(before.screen || '').toLowerCase();
-        let resumed = false;
-        for (let n = 0; n < 3 && screen && !['playing', 'game', 'world'].includes(screen); n++) {
-          await this.control.request('close');
-          before = await this.control.status();
-          screen = String(before.screen || '').toLowerCase();
-          if (before.paused === true) {
-            await this.control.request('resume');
-            resumed = true;
-            before = await this.control.status();
-            screen = String(before.screen || '').toLowerCase();
-          }
-        }
-        if (before.paused === true) {
-          await this.control.request('resume');
-          resumed = true;
-          before = await this.control.status();
-          screen = String(before.screen || '').toLowerCase();
-        }
-        if (before.paused === true || (screen && !['playing', 'game', 'world'].includes(screen))) {
-          throw new Error('الجمع متوقف لأن اللعبة ليست داخل العالم. اقفل القوائم وارجع للعب ثم جرّب مرة ثانية. الحالة: ' + (before.screen || 'غير معروفة'));
-        }
+        const inventoryBefore = await this.control.inventory();
         const nearby = await this.control.request('entities ' + radius + ' item');
-        const collection = await this.control.request('collect ' + radius);
-        const after = await this.control.inventory();
-        return { ok: true, radius, resumed, nearby, collection, inventoryAfter: after };
+        const collection = await this.control.request('collect ' + radius, Math.max(20000, radius * 2500));
+        const inventoryAfter = await this.control.inventory();
+        return { ok: true, radius, nearby, collection, inventoryBefore, inventoryAfter };
       }
       case 'entities': {
         const radius = args.radius === undefined ? 32 : num(args.radius, 'radius');
@@ -4719,7 +4730,8 @@ $('horizonBreakBtn').onclick = function () {
   if(x===''||y===''||z==='') return toast('اكتب إحداثيات البلوك');
   socket.emit('horizon:action',{action:'break',args:{x:x,y:y,z:z}});
 };
-$('horizonAttackBtn').onclick = function () { socket.emit('horizon:action',{action:'attack',args:{}}); };
+$('horizonAttackBtn').textContent = '⚔️ اقترب واقتل أقرب وحش بأفضل سيف';
+$('horizonAttackBtn').onclick = function () { $('horizonOutput').textContent = 'يفحص الوحوش والحقيبة، يختار أقوى سيف، ثم يطارد الهدف ويقاتله...'; socket.emit('horizon:action',{action:'attack',args:{radius:32,timeout:45}}); };
 $('horizonSelectItemBtn').onclick = function () {
   var slot=$('horizonSelectSlot').value.trim(); if(!slot) return toast('اكتب الخانة أو اسم الغرض');
   socket.emit('horizon:action',{action:'select',args:{slot:slot}});
@@ -5524,6 +5536,31 @@ function renderRecover(list) {
 socket.on('recover', renderRecover);
 $('recClose').onclick = function () { $('recModal').style.display = 'none'; };
 socket.emit('recover:list');
+
+(function () {
+  var localDiag = [];
+  function add(level, message, details) {
+    localDiag.push({time:new Date().toISOString(),level:level,message:String(message||''),details:details||null});
+    if(localDiag.length>100)localDiag.shift();
+  }
+  window.addEventListener('error',function(e){add('browser-error',e.message,{file:e.filename,line:e.lineno,column:e.colno,stack:e.error&&e.error.stack});});
+  window.addEventListener('unhandledrejection',function(e){add('unhandled-rejection',e.reason&&(e.reason.stack||e.reason.message)||e.reason);});
+  var btn=document.getElementById('horizonCopyDiagnosticsBtn');
+  var clear=document.getElementById('horizonClearDiagnosticsBtn');
+  var preview=document.getElementById('horizonDiagPreview');
+  if(btn)btn.addEventListener('click',function(){btn.disabled=true;btn.textContent='يجمع التقرير...';socket.emit('horizon:diagnostics');});
+  socket.on('horizon:diagnostics:result',async function(report){
+    report=report||{};report.browser={userAgent:navigator.userAgent,url:location.href,recentErrors:localDiag.slice()};
+    var out=JSON.stringify(report,null,2);if(preview)preview.textContent=out;
+    var copied=false;
+    try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(out);copied=true;}}catch(_){}
+    if(!copied){try{var t=document.createElement('textarea');t.value=out;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.focus();t.select();copied=document.execCommand('copy');t.remove();}catch(_){}}
+    if(btn){btn.disabled=false;btn.textContent=copied?'✅ تم نسخ تقرير الأخطاء':'⚠️ انسخ التقرير الظاهر أسفل الزر';}
+    if(typeof toast==='function')toast(copied?'تم نسخ تقرير التشخيص كاملًا':'النسخ التلقائي لم يعمل؛ التقرير ظاهر أسفل الزر');
+  });
+  if(clear)clear.addEventListener('click',function(){localDiag=[];if(preview)preview.textContent='تم مسح أخطاء المتصفح المحلية فقط.';if(btn)btn.textContent='📋 نسخ سجل الأخطاء والتشخيص كاملًا';});
+})();
+
 </script>
 </body>
 </html>
