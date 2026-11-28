@@ -296,6 +296,15 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 20e6 }); // يسمح برفع مخططات كبيرة
 
+const HORIZON_DIAG_LIMIT=500;
+const horizonDiagnostics=[];
+function horizonDiag(level,event,details){
+ let value;try{value=typeof details==='string'?details:JSON.stringify(details);}catch(_){value=String(details);}
+ value=String(value||'').replace(/(auth\\s+)[^\\s]+/gi,'$1[REDACTED]').slice(0,3000);
+ horizonDiagnostics.push({time:new Date().toISOString(),level:String(level),event:String(event),details:value});
+ if(horizonDiagnostics.length>HORIZON_DIAG_LIMIT)horizonDiagnostics.splice(0,horizonDiagnostics.length-HORIZON_DIAG_LIMIT);
+}
+
 // ---------------------------- المصادقة (كلمة سر) ----------------------------
 // كلمة السر: متغير DASH_PASS أو الملف ~/.minebot_pass (تُولَّد عشوائياً أول مرة وتُطبع في الشاشة)
 const crypto = require('crypto');
@@ -3875,6 +3884,13 @@ async function liteBuild(c, my) {
 
 // ---------------------------- Starling-only Socket.io ----------------------------
 io.on('connection', (socket) => {
+  horizonDiag('info','dashboard.connected',{socket:socket.id});
+  socket.on('disconnect',reason=>horizonDiag('info','dashboard.disconnected',{socket:socket.id,reason}));
+  socket.on('horizon:diagnostics',async()=>{
+    const report={generatedAt:new Date().toISOString(),app:'Horizon Control',diagnostics:horizonDiagnostics.slice(-HORIZON_DIAG_LIMIT)};
+    try{report.starling=await starlingAdapter.snapshot();}catch(e){report.starlingError=e.message;horizonDiag('error','diagnostics.snapshot',e.message);}
+    socket.emit('horizon:diagnostics:result',report);
+  });
   socket.emit('init', { fleet: [], logs: [], sel: null });
   socket.on('horizon:connect', async (payload) => {
     try { socket.emit('horizon:result', { data: await starlingAdapter.connect(payload && payload.address, payload && payload.username) }); }
@@ -3892,11 +3908,13 @@ io.on('connection', (socket) => {
     try { socket.emit('horizon:result', { data: await starlingAdapter.snapshot() }); }
     catch (e) { socket.emit('horizon:result', { error: e.message }); }
   });
-  socket.on('horizon:action', async (payload) => {
-    try {
-      if (!payload || typeof payload.action !== 'string') throw new Error('طلب Starling غير صالح');
-      socket.emit('horizon:result', { data: await starlingAdapter.action(payload.action, payload.args || {}) });
-    } catch (e) { socket.emit('horizon:result', { error: e.message }); }
+  socket.on('horizon:action',async payload=>{
+    const started=Date.now(),action=payload&&payload.action;
+    try{if(!payload||typeof payload.action!=='string')throw new Error('طلب Starling غير صالح');
+      const data=await starlingAdapter.action(payload.action,payload.args||{});
+      horizonDiag('info','starling.action.ok',{action,args:payload.args||{},durationMs:Date.now()-started,result:data});
+      socket.emit('horizon:result',{data});
+    }catch(e){horizonDiag('error','starling.action.failed',{action,args:payload&&payload.args||{},durationMs:Date.now()-started,error:e.message,stack:e.stack});socket.emit('horizon:result',{error:e.message});}
   });
   socket.on('horizon:status', async () => {
     try { socket.emit('horizon:result', { data: await horizonControl.status() }); }
@@ -3906,11 +3924,11 @@ io.on('connection', (socket) => {
     try { socket.emit('horizon:result', { data: await horizonControl.state() }); }
     catch (e) { socket.emit('horizon:result', { error: e.message }); }
   });
-  socket.on('horizon:command', async (command) => {
-    try {
-      if (typeof command !== 'string' || !command.trim() || command.length > 256) throw new Error('الأمر فارغ أو أطول من المسموح');
-      socket.emit('horizon:result', { data: await horizonControl.request(command.trim()) });
-    } catch (e) { socket.emit('horizon:result', { error: e.message }); }
+  socket.on('horizon:command',async command=>{
+    const started=Date.now();
+    try{if(typeof command!=='string'||!command.trim()||command.length>256)throw new Error('الأمر فارغ أو أطول من المسموح');
+      const data=await horizonControl.request(command.trim());horizonDiag('info','starling.command.ok',{command:command.trim(),durationMs:Date.now()-started,result:data});socket.emit('horizon:result',{data});
+    }catch(e){horizonDiag('error','starling.command.failed',{command:String(command||'').slice(0,256),durationMs:Date.now()-started,error:e.message,stack:e.stack});socket.emit('horizon:result',{error:e.message});}
   });
 });
 
@@ -3918,8 +3936,8 @@ io.on('connection', (socket) => {
 // The old Mineflayer fleet is intentionally not loaded or exposed to the UI.
 // Task migration is handled by StarlingBotAdapter in this single-player runtime.
 // ---------------------------- حماية وتشغيل ----------------------------
-process.on('uncaughtException', (e) => { console.error('uncaughtException:', e && e.message ? e.message : e); });
-process.on('unhandledRejection', (e) => { console.error('unhandledRejection:', e && e.message ? e.message : e); });
+process.on('uncaughtException', (e) => { horizonDiag('fatal','node.uncaughtException',{message:e&&e.message,stack:e&&e.stack}); console.error('uncaughtException:', e && e.message ? e.message : e); });
+process.on('unhandledRejection', (e) => { horizonDiag('error','node.unhandledRejection',{message:e&&e.message?e.message:String(e),stack:e&&e.stack}); console.error('unhandledRejection:', e && e.message ? e.message : e); });
 process.on('SIGINT', () => { process.exit(0); });
 server.on('error', (e) => { console.error('تعذر تشغيل السيرفر:', e.message); process.exit(1); });
 
@@ -4269,6 +4287,13 @@ button, input, select { font-size:15px; min-height:44px; }
       <button type="button" id="horizonSend">تنفيذ أمر</button>
     </div>
   </details>
+  <div class="starling-tools">
+    <div class="tool-group"><strong>👁️ النظر وفحص البلوكات</strong><input id="horizonLookYaw" type="number" placeholder="Yaw"><input id="horizonLookPitch" type="number" min="-90" max="90" placeholder="Pitch"><button id="horizonLookBtn" type="button">تغيير اتجاه النظر</button><input id="horizonInspectX" type="number" placeholder="X"><input id="horizonInspectY" type="number" placeholder="Y"><input id="horizonInspectZ" type="number" placeholder="Z"><button id="horizonInspectBtn" type="button">فحص البلوك</button></div>
+    <div class="tool-group"><strong>🧱 وضع بلوك والتفاعل</strong><input id="horizonPlaceX" type="number" placeholder="X"><input id="horizonPlaceY" type="number" placeholder="Y"><input id="horizonPlaceZ" type="number" placeholder="Z"><input id="horizonPlaceItem" placeholder="اسم البلوك (اختياري)"><button id="horizonPlaceBtn" type="button">وضع بلوك</button><input id="horizonInteractFace" placeholder="الوجه: up/down/north/south/east/west"><button id="horizonInteractBtn" type="button">تفاعل مع البلوك المحدد</button></div>
+    <div class="tool-group"><strong>🎯 فحص الكيانات والجمع</strong><input id="horizonEntityRadius" type="number" min="1" max="128" value="16" placeholder="نطاق الفحص"><input id="horizonEntityType" placeholder="النوع مثل item أو player"><button id="horizonEntityScanBtn" type="button">فحص الكيانات</button><input id="horizonCollectRadius" type="number" min="1" max="32" value="8" placeholder="نطاق الجمع"><button id="horizonCollectCustomBtn" type="button">جمع ضمن النطاق</button></div>
+    <div class="tool-group"><strong>🧰 استخدام الغرض</strong><input id="horizonUseHold" type="number" min="0.1" max="10" step="0.1" placeholder="مدة الاستخدام بالثواني"><button id="horizonUseHoldBtn" type="button">استخدم لمدة محددة</button><button id="horizonRefreshInventoryBtn" type="button">تحديث الحقيبة</button></div>
+  </div>
+  <div class="tool-group" style="margin-top:12px"><strong>🧾 سجل الأخطاء والتشخيص</strong><div class="hint">ينسخ أخطاء التطبيق ونتائج Starling وآخر حالة اتصال. يتم إخفاء رمز المصادقة تلقائيًا.</div><button type="button" id="horizonCopyDiagnosticsBtn" class="primary">📋 نسخ سجل الأخطاء والتشخيص كاملًا</button><button type="button" id="horizonClearDiagnosticsBtn">مسح السجل المحلي</button><pre id="horizonDiagPreview" class="horizon-output">لم يتم جمع سجل بعد.</pre></div>
   <div class="result-heading"><span>آخر نتيجة</span><small id="horizonResultTime">بانتظار أمر</small></div>
   <pre id="horizonOutput" class="horizon-output">جاهز — افحص الاتصال لقراءة حالة اللاعب.</pre>
 </section>
@@ -4616,6 +4641,12 @@ button, input, select { font-size:15px; min-height:44px; }
 var socket = io();
 function $(id) { return document.getElementById(id); }
 
+var horizonClientDiagnostics=[];
+function horizonClientLog(level,event,details){horizonClientDiagnostics.push({time:new Date().toISOString(),level:level,event:event,details:String(typeof details==='string'?details:JSON.stringify(details)||'').slice(0,2000)});if(horizonClientDiagnostics.length>200)horizonClientDiagnostics.shift();}
+window.addEventListener('error',e=>horizonClientLog('error','browser.error',(e.message||'error')+' @ '+(e.filename||'')+':'+(e.lineno||0)+':'+(e.colno||0)));
+window.addEventListener('unhandledrejection',e=>horizonClientLog('error','browser.unhandledrejection',e.reason&&(e.reason.stack||e.reason.message)||e.reason));
+socket.on('connect',()=>horizonClientLog('info','socket.connected',socket.id));
+socket.on('disconnect',reason=>horizonClientLog('error','socket.disconnected',reason));
 function horizonShow(value) {
   $('horizonOutput').textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
   $('horizonResultTime').textContent = new Date().toLocaleTimeString();
