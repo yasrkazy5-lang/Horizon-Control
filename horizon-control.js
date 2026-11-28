@@ -190,7 +190,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
     .sidebar.menu-open .nav:nth-of-type(4) { transition-delay:.12s; }
     .sidebar.menu-open .nav:nth-of-type(5) { transition-delay:.16s; }
     .sidebar.menu-open .nav:nth-of-type(6) { transition-delay:.20s; }
-    .brand-row { position:absolute; top:10px; right:12px; left:12px; min-height:48px; margin:0 !important; }
+    .brand-row { position:absolute; top:10px; right:66px; left:12px; min-height:48px; margin:0 !important; }
     .brand-row .brand { justify-content:flex-start; }
     .menu-toggle {
       position:fixed !important; top:12px; right:12px; z-index:100;
@@ -275,7 +275,6 @@ const STUDIO_HTML = String.raw`<!doctype html>
     <aside class="sidebar" id="main-sidebar" aria-label="القائمة الرئيسية">
       <div class="brand-row">
         <div class="brand">Horizon Studio</div>
-        <button class="menu-toggle" id="menu-toggle" type="button" aria-label="فتح القائمة" aria-expanded="false">☰</button>
       </div>
       <button class="nav active" data-title="معلومات Starling" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/compass.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">معلومات Starling</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">التحكم</span><span class="nav-status">قادمون</span></button>
@@ -284,6 +283,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/iron_sword.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">القتال</span><span class="nav-status">قادمون</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone_torch.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الإعدادات</span><span class="nav-status">قادمون</span></button>
     </aside>
+    <button class="menu-toggle" id="menu-toggle" type="button" aria-label="فتح القائمة" aria-expanded="false">☰</button>
     <div class="menu-backdrop" id="menu-backdrop" aria-hidden="true"></div>
     <main class="main">
       <header class="topline">
