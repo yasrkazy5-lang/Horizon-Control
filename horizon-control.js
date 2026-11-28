@@ -4092,8 +4092,11 @@ button.small { min-height:34px; }
     <button type="button" id="horizonCheck">فحص Starling</button>
     <button type="button" id="horizonStateBtn">قراءة حالة اللاعب</button>
     <button type="button" id="horizonSnapshotBtn">قراءة الحالة والمخزون</button>
-    <button type="button" id="horizonMoveBtn">تحريك للأمام ثانية</button>
-    <button type="button" id="horizonStopBtn">إيقاف حركة Starling</button>
+    <button type="button" id="horizonMoveBtn">المشي للأمام</button>
+    <button type="button" id="horizonBackBtn">المشي للخلف</button>
+    <button type="button" id="horizonLeftBtn">المشي لليسار</button>
+    <button type="button" id="horizonRightBtn">المشي لليمين</button>
+    <button type="button" id="horizonStopBtn">إيقاف الحركة</button>
   </div>
   <div class="grid2" style="margin-top:8px">
     <input id="horizonAddress" type="text" placeholder="عنوان السيرفر مثل play.example.net:25565">
@@ -4496,7 +4499,14 @@ $('horizonSelectBtn').onclick = function () {
 $('horizonUseBtn').onclick = function () { socket.emit('horizon:action', { action: 'use-item', args: {} }); };
 $('horizonCollectBtn').onclick = function () { socket.emit('horizon:action', { action: 'collect', args: { radius: 8 } }); };
 $('horizonEntitiesBtn').onclick = function () { socket.emit('horizon:action', { action: 'entities', args: { radius: 32 } }); };
-$('horizonMoveBtn').onclick = function () { socket.emit('horizon:action', { action: 'move', args: { direction: 'forward', seconds: 1 } }); };
+function horizonMove(direction) {
+  var seconds = 1;
+  socket.emit('horizon:action', { action: 'move', args: { direction: direction, seconds: seconds } });
+}
+$('horizonMoveBtn').onclick = function () { horizonMove('forward'); };
+$('horizonBackBtn').onclick = function () { horizonMove('back'); };
+$('horizonLeftBtn').onclick = function () { horizonMove('left'); };
+$('horizonRightBtn').onclick = function () { horizonMove('right'); };
 $('horizonStopBtn').onclick = function () { socket.emit('horizon:action', { action: 'stop', args: {} }); };
 $('horizonSend').onclick = function () {
   var command = $('horizonCommand').value.trim();
