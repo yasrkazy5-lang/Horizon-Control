@@ -172,6 +172,14 @@ const STUDIO_HTML = String.raw`<!doctype html>
     .ender-section { margin-top:20px; padding-top:18px; border-top:1px solid rgba(100,120,130,.2); }
     .ender-heading { display:flex; align-items:center; gap:9px; color:#63757d; font-size:13px; font-weight:650; margin-bottom:12px; }
     .ender-heading img { width:25px; height:25px; object-fit:contain; image-rendering:pixelated; }
+    /* Small vanilla-textured 3D chest previews for the inventory headings. */
+    .mc-chest-preview { width:42px; height:38px; display:inline-block; position:relative; perspective:130px; flex:0 0 42px; }
+    .mc-chest-cube { position:absolute; width:28px; height:23px; left:7px; top:9px; transform-style:preserve-3d; transform:rotateX(-22deg) rotateY(-32deg); }
+    .mc-chest-face { position:absolute; image-rendering:pixelated; background-size:100% 100%; background-repeat:no-repeat; backface-visibility:hidden; }
+    .mc-chest-front { width:28px; height:23px; left:0; top:0; transform:translateZ(9px); }
+    .mc-chest-side { width:18px; height:23px; left:28px; top:0; transform:rotateY(90deg) translateZ(9px); transform-origin:left center; }
+    .mc-chest-top { width:28px; height:18px; left:0; top:-18px; transform:rotateX(90deg) translateZ(0); transform-origin:bottom center; }
+    .mc-chest-preview.ender { filter:hue-rotate(28deg) saturate(1.2); }
     .inventory-note { margin-top:14px; color:#89979d; font-size:11px; }
     .slot-grid .mc-slot, .equipment .mc-slot { border-radius:2px; }
     @media (max-width:900px) { .info-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .inventory-content { grid-template-columns:minmax(0,1fr); } .equipment { grid-template-columns:repeat(4,minmax(0,1fr)); } }
@@ -218,7 +226,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <article class="info-card"><div class="info-label">العالم الحالي</div><div class="info-value" id="world-dimension">—</div><div class="info-sub" id="world-time">وقت العالم: —</div></article>
       </section>
       <section class="panel inventory-panel" aria-label="إنفنتوري اللاعب">
-        <div class="inventory-title"><img src="/assets/minecraft/item/chest.png?v=26.3-r3" alt=""> إنفنتوري اللاعب</div>
+        <div class="inventory-title"><span class="mc-chest-preview" aria-label="صندوق ثلاثي الأبعاد"><span class="mc-chest-cube"><span class="mc-chest-face mc-chest-front" style="background-image:url('/assets/minecraft/texture/chest_front.png')"></span><span class="mc-chest-face mc-chest-side" style="background-image:url('/assets/minecraft/texture/chest_side.png')"></span><span class="mc-chest-face mc-chest-top" style="background-image:url('/assets/minecraft/texture/chest_top.png')"></span></span></span> إنفنتوري اللاعب</div>
         <div class="inventory-content">
           <div>
             <div class="inventory-caption">العتاد واليدين</div>
@@ -243,7 +251,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
           </div>
         </div>
         <div class="ender-section">
-          <div class="ender-heading"><img src="/assets/minecraft/item/ender_chest.png?v=26.3-r3" alt=""> صندوق الإندر</div>
+          <div class="ender-heading"><span class="mc-chest-preview ender" aria-label="صندوق إندر ثلاثي الأبعاد"><span class="mc-chest-cube"><span class="mc-chest-face mc-chest-front" style="background-image:url('/assets/minecraft/texture/ender_chest_front.png')"></span><span class="mc-chest-face mc-chest-side" style="background-image:url('/assets/minecraft/texture/ender_chest_side.png')"></span><span class="mc-chest-face mc-chest-top" style="background-image:url('/assets/minecraft/texture/ender_chest_top.png')"></span></span></span> صندوق الإندر</div>
           <div class="inventory-note">محتويات صندوق الإندر لا تظهر في أمر inventory العادي؛ سنربطها لاحقًا عند فتح الصندوق داخل العالم.</div>
         </div>
         <div class="inventory-note" id="inventory-state">بانتظار بيانات الإنفنتوري الحقيقية من Starling.</div>
@@ -587,7 +595,7 @@ const minecraftAssetCache = new Map();
 app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
   const kind = req.params.kind;
   const name = req.params.name;
-  if (!['item','block'].includes(kind) || !/^[a-z0-9_]+$/.test(name)) {
+  if (!['item','block','texture'].includes(kind) || !/^[a-z0-9_]+$/.test(name)) {
     return res.status(400).end();
   }
   const cacheKey = kind + '/' + name;
@@ -601,7 +609,9 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
   // Project-crafting publishes the vanilla 26.3 sprites as raw static PNGs.
   const assetPath = kind === 'item'
     ? '/minecraft-auto-updated-textures-api/items/' + name + '.png'
-    : '/minecraft-auto-updated-textures-api/textures/block/' + name + '.png';
+    : kind === 'texture'
+      ? '/minecraft-auto-updated-textures-api/textures/block/' + name + '.png'
+      : '/minecraft-auto-updated-textures-api/textures/block/' + name + '.png';
   const remoteUrl = 'https://project-crafting.github.io' + assetPath;
 
   https.get(remoteUrl, {
