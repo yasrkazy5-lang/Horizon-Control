@@ -143,14 +143,10 @@ const io = new Server(server, {
 
 app.disable('x-powered-by');
 app.use(express.json({ limit: '16kb' }));
+app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/', (_req, res) => {
-  res.json({
-    app: 'Horizon Control',
-    engine: 'Starling',
-    interface: 'not-installed',
-    message: 'واجهة التحكم ستُضاف في مرحلة منفصلة'
-  });
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 app.get('/api/health', (_req, res) => {
@@ -169,7 +165,7 @@ io.on('connection', socket => {
   socket.emit('horizon:ready', {
     ok: true,
     engine: 'Starling',
-    interface: 'not-installed'
+    interface: 'studio'
   });
 
   socket.on('horizon:status', async () => {
