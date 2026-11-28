@@ -59,7 +59,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
     /* Minecraft-inspired menu buttons: pixel edges, item icons and stone-like surfaces. */
     .brand-row { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:64px; margin-bottom:18px; }
     .brand-row .brand { margin:0; flex:1; }
-    .menu-toggle { display:none; width:44px; height:44px; border:2px solid #89979c; border-radius:7px; color:#f0f5f6; background:#34464f; font-size:23px; cursor:pointer; box-shadow:inset 2px 2px rgba(255,255,255,.16),inset -2px -2px rgba(0,0,0,.25); }
+    .menu-toggle { display:grid; place-items:center; width:44px; height:44px; flex:0 0 44px; border:2px solid #89979c; border-radius:7px; color:#f0f5f6; background:#34464f; font-size:23px; cursor:pointer; box-shadow:inset 2px 2px rgba(255,255,255,.16),inset -2px -2px rgba(0,0,0,.25); }
+    .sidebar.menu-hidden .nav { display:none; }
     .nav { display:flex; align-items:center; gap:12px; position:relative; border-radius:7px; border:2px solid #71818a; box-shadow:inset 2px 2px rgba(255,255,255,.12),inset -3px -3px rgba(0,0,0,.18),0 3px 0 rgba(0,0,0,.16); }
     .nav-icon { width:34px; height:34px; flex:0 0 34px; display:grid; place-items:center; border:2px solid rgba(255,255,255,.22); background:#263740; box-shadow:inset 2px 2px rgba(255,255,255,.12); }
     .nav-icon img { width:27px; height:27px; object-fit:contain; image-rendering:pixelated; }
@@ -278,7 +279,10 @@ const STUDIO_HTML = String.raw`<!doctype html>
     const sidebar = document.getElementById('main-sidebar');
     const menuToggle = document.getElementById('menu-toggle');
     if (menuToggle && sidebar) menuToggle.addEventListener('click', () => {
-      const opened = sidebar.classList.toggle('menu-open');
+      const mobile = window.matchMedia('(max-width:700px)').matches;
+      const opened = mobile
+        ? sidebar.classList.toggle('menu-open')
+        : !sidebar.classList.toggle('menu-hidden');
       menuToggle.setAttribute('aria-expanded', String(opened));
       menuToggle.setAttribute('aria-label', opened ? 'إغلاق القائمة' : 'فتح القائمة');
       menuToggle.textContent = opened ? '×' : '☰';
@@ -290,7 +294,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
         const title = button.dataset.title || 'معلومات Starling';
         const titleNode = document.querySelector('.page-title');
         if (titleNode) titleNode.textContent = title;
-        if (sidebar) sidebar.classList.remove('menu-open');
+        if (sidebar) { sidebar.classList.remove('menu-open'); sidebar.classList.remove('menu-hidden'); }
         if (menuToggle) { menuToggle.textContent = '☰'; menuToggle.setAttribute('aria-expanded','false'); }
       });
     });
