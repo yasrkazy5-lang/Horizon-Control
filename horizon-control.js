@@ -298,7 +298,7 @@ class StarlingBotAdapter {
         return this.control.request('command ' + command);
       }
       case 'stop': return this.control.request('stop');
-      default: throw new Error('إجراء Starling غير مدعوم في هذه المرحلة');
+      default: return require('./starling-tools').run(this.control, name, args);
     }
   }
 }
