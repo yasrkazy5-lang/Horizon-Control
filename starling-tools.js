@@ -58,7 +58,7 @@ function run(control, name, args) {
     case 'find-block': {
       const block = id(args.block, 'block');
       const radius = args.radius === undefined ? 32 : int(args.radius, 'radius');
-      if (radius < 1 || radius > 128) throw new Error('نطاق البحث يجب أن يكون بين 1 و128');
+      if (radius < 1 || radius > 64) throw new Error('نطاق البحث يجب أن يكون بين 1 و64 حسب حدود Starling');
       return control.request('find-block ' + block + ' ' + radius, 20000);
     }
 
@@ -158,6 +158,19 @@ function run(control, name, args) {
       const amplifier = args.amplifier === undefined ? 0 : int(args.amplifier, 'amplifier');
       if (seconds <= 0 || seconds > 86400 || amplifier < 0 || amplifier > 255) throw new Error('مدة أو مستوى التأثير غير صالح');
       return control.request('effect ' + effectId + ' ' + seconds + ' ' + amplifier);
+    }
+    case 'potion': {
+      const item = String(args.item || '').trim().toLowerCase();
+      if (!['potion','splash_potion','lingering_potion','tipped_arrow'].includes(item)) throw new Error('نوع جرعة غير صالح');
+      const potion = id(args.potion, 'potion');
+      return control.request('potion ' + item + ' ' + potion);
+    }
+    case 'summon': {
+      const kind = id(args.kind, 'kind');
+      const coords = ['x','y','z'].map(k => args[k] === undefined || args[k] === '' ? null : num(args[k], k));
+      const supplied = coords.filter(v => v !== null).length;
+      if (supplied !== 0 && supplied !== 3) throw new Error('اكتب الإحداثيات الثلاثة أو اتركها كلها فارغة');
+      return control.request('summon ' + kind + (supplied ? ' ' + coords.join(' ') : '') + (args.baby ? ' baby' : ''));
     }
     case 'give': {
       const item = id(args.item, 'item');
