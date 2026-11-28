@@ -313,47 +313,7 @@ function loginPage(err) {
     'form{background:#151c25;border:1px solid #263241;border-radius:18px;padding:24px;width:min(340px,92vw);display:grid;gap:12px;text-align:center}' +
     'h1{margin:0;font-size:18px}input{padding:12px;border-radius:10px;border:1px solid #263241;background:#1c2530;color:#e9eef4;font-size:15px;text-align:center}' +
     'button{padding:12px;border:0;border-radius:10px;background:linear-gradient(135deg,#5aa2ff,#7c5cff);color:#fff;font-size:15px;font-weight:700;cursor:pointer}' +
-    '.e{color:#ff5a5f;font-size:13px} 
-.horizon-panel { overflow:hidden; background:linear-gradient(145deg,#172434,#111923 68%); border-color:#2b4058; }
-.horizon-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
-.horizon-heading h2 { margin:2px 0 0; color:#eef5ff; font-size:18px; }
-.eyebrow { color:#7eb7ff; font-size:10px; font-weight:800; letter-spacing:1.5px; direction:ltr; text-align:right; }
-.horizon-vitals { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
-.vital-card { min-width:0; padding:12px; border-radius:15px; background:rgba(5,11,18,.55); border:1px solid #2a3b50; }
-.vital-title { color:#aebdd0; font-size:12px; font-weight:700; }
-.vital-value { margin-top:7px; min-height:25px; font-size:17px; letter-spacing:1px; white-space:nowrap; overflow:hidden; }
-#horizonHearts { color:#ff6575; }
-#horizonFoodIcons { color:#ffbd55; }
-.vital-sub { color:#dce7f5; font-size:12px; margin-top:4px; direction:ltr; text-align:right; }
-.vital-track { height:6px; background:#273342; border-radius:9px; overflow:hidden; margin-top:8px; }
-.vital-track i { display:block; height:100%; width:0; background:linear-gradient(90deg,#ff5368,#ff8a82); transition:width .25s; }
-.vital-track.food-track i { background:linear-gradient(90deg,#f59e0b,#fcd34d); }
-.horizon-readings { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:9px; }
-.horizon-readings > div { min-width:0; padding:9px 10px; background:rgba(5,11,18,.4); border:1px solid #26374a; border-radius:12px; }
-.horizon-readings span { display:block; color:#8fa2b8; font-size:11px; margin-bottom:3px; }
-.horizon-readings b { display:block; color:#e8f1fc; font-size:12px; overflow-wrap:anywhere; }
-#horizonPosition { direction:ltr; text-align:right; }
-.horizon-actions { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin-top:10px; }
-.horizon-actions button { font-size:12px; min-width:0; }
-.horizon-divider { height:1px; background:#2a3a4d; margin:15px 0; }
-.control-layout { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:12px; }
-.control-title { color:#b8c9dd; font-size:13px; font-weight:800; margin-bottom:9px; text-align:center; }
-.joypad { display:grid; grid-template-columns:repeat(3,58px); grid-template-rows:repeat(3,52px); gap:6px; justify-content:center; }
-.joypad button { min-height:0; padding:0; font-size:22px; font-weight:800; color:#d9eaff; background:linear-gradient(145deg,#263a52,#172638); border:1px solid #3b5878; box-shadow:0 4px 10px #0005; }
-.joypad button:active { background:#416d9e; }
-.joypad .stop-key { color:#ff9aa2; background:#47232d; border-color:#75404b; font-size:17px; }
-.center { text-align:center; }
-.quick-actions { display:grid; gap:8px; align-content:center; }
-.quick-actions button { width:100%; }
-.quick-actions .collect-key { background:linear-gradient(135deg,#176d67,#164b59); border-color:#258d83; color:#e4fffa; font-weight:800; }
-.horizon-more { margin-top:14px; padding:11px 12px; border:1px solid #2a3b50; border-radius:13px; background:rgba(5,11,18,.3); }
-.horizon-more summary { color:#b9cce2; font-size:13px; font-weight:700; cursor:pointer; }
-.result-heading { display:flex; justify-content:space-between; align-items:center; margin-top:14px; color:#c7d7e9; font-size:12px; font-weight:700; }
-.result-heading small { color:#7f91a6; font-weight:400; }
-.horizon-output { white-space:pre-wrap; overflow-wrap:anywhere; max-height:220px; overflow:auto; background:#080e15; border:1px solid #243448; color:#b9c9dc; padding:11px; border-radius:12px; margin:7px 0 0; font:12px/1.6 ui-monospace,monospace; direction:ltr; text-align:left; }
-@media(max-width:390px) { .control-layout { grid-template-columns:1fr; } .quick-actions { grid-template-columns:1fr 1fr; } .horizon-actions { grid-template-columns:1fr 1fr; } .joypad { grid-template-columns:repeat(3,62px); grid-template-rows:repeat(3,54px); } }
-
-</style></head><body>' +
+    '.e{color:#ff5a5f;font-size:13px}</style></head><body>' +
     '<form method="POST" action="/login"><h1>🧭 Horizon Control</h1>' +
     (err ? '<div class="e">' + err + '</div>' : '') +
     '<input type="password" name="password" placeholder="كلمة السر" autofocus><button type="submit">دخول</button></form></body></html>';
@@ -4127,6 +4087,45 @@ button.small { min-height:34px; }
   main { padding-bottom:40px; }
 }
 #toast { top:auto; bottom:96px; }
+
+.horizon-panel { overflow:hidden; background:linear-gradient(145deg,#172434,#111923 68%); border-color:#2b4058; }
+.horizon-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
+.horizon-heading h2 { margin:2px 0 0; color:#eef5ff; font-size:18px; }
+.eyebrow { color:#7eb7ff; font-size:10px; font-weight:800; letter-spacing:1.5px; direction:ltr; text-align:right; }
+.horizon-vitals { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+.vital-card { min-width:0; padding:12px; border-radius:15px; background:rgba(5,11,18,.55); border:1px solid #2a3b50; }
+.vital-title { color:#aebdd0; font-size:12px; font-weight:700; }
+.vital-value { margin-top:7px; min-height:25px; font-size:17px; letter-spacing:1px; white-space:nowrap; overflow:hidden; }
+#horizonHearts { color:#ff6575; }
+#horizonFoodIcons { color:#ffbd55; }
+.vital-sub { color:#dce7f5; font-size:12px; margin-top:4px; direction:ltr; text-align:right; }
+.vital-track { height:6px; background:#273342; border-radius:9px; overflow:hidden; margin-top:8px; }
+.vital-track i { display:block; height:100%; width:0; background:linear-gradient(90deg,#ff5368,#ff8a82); transition:width .25s; }
+.vital-track.food-track i { background:linear-gradient(90deg,#f59e0b,#fcd34d); }
+.horizon-readings { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:9px; }
+.horizon-readings > div { min-width:0; padding:9px 10px; background:rgba(5,11,18,.4); border:1px solid #26374a; border-radius:12px; }
+.horizon-readings span { display:block; color:#8fa2b8; font-size:11px; margin-bottom:3px; }
+.horizon-readings b { display:block; color:#e8f1fc; font-size:12px; overflow-wrap:anywhere; }
+#horizonPosition { direction:ltr; text-align:right; }
+.horizon-actions { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin-top:10px; }
+.horizon-actions button { font-size:12px; min-width:0; }
+.horizon-divider { height:1px; background:#2a3a4d; margin:15px 0; }
+.control-layout { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:12px; }
+.control-title { color:#b8c9dd; font-size:13px; font-weight:800; margin-bottom:9px; text-align:center; }
+.joypad { display:grid; grid-template-columns:repeat(3,58px); grid-template-rows:repeat(3,52px); gap:6px; justify-content:center; }
+.joypad button { min-height:0; padding:0; font-size:22px; font-weight:800; color:#d9eaff; background:linear-gradient(145deg,#263a52,#172638); border:1px solid #3b5878; box-shadow:0 4px 10px #0005; }
+.joypad button:active { background:#416d9e; }
+.joypad .stop-key { color:#ff9aa2; background:#47232d; border-color:#75404b; font-size:17px; }
+.center { text-align:center; }
+.quick-actions { display:grid; gap:8px; align-content:center; }
+.quick-actions button { width:100%; }
+.quick-actions .collect-key { background:linear-gradient(135deg,#176d67,#164b59); border-color:#258d83; color:#e4fffa; font-weight:800; }
+.horizon-more { margin-top:14px; padding:11px 12px; border:1px solid #2a3b50; border-radius:13px; background:rgba(5,11,18,.3); }
+.horizon-more summary { color:#b9cce2; font-size:13px; font-weight:700; cursor:pointer; }
+.result-heading { display:flex; justify-content:space-between; align-items:center; margin-top:14px; color:#c7d7e9; font-size:12px; font-weight:700; }
+.result-heading small { color:#7f91a6; font-weight:400; }
+.horizon-output { white-space:pre-wrap; overflow-wrap:anywhere; max-height:220px; overflow:auto; background:#080e15; border:1px solid #243448; color:#b9c9dc; padding:11px; border-radius:12px; margin:7px 0 0; font:12px/1.6 ui-monospace,monospace; direction:ltr; text-align:left; }
+@media(max-width:390px) { .control-layout { grid-template-columns:1fr; } .quick-actions { grid-template-columns:1fr 1fr; } .horizon-actions { grid-template-columns:1fr 1fr; } .joypad { grid-template-columns:repeat(3,62px); grid-template-rows:repeat(3,54px); } }
 </style>
 </head>
 <body>
