@@ -289,6 +289,35 @@ class StarlingBotAdapter {
 }
 const starlingAdapter = new StarlingBotAdapter(horizonControl);
 
+// ---------------------------- نقل من النسخة القديمة: أوامر سريعة ومساعدة عبر Starling ----------------------------
+// الأوامر السريعة وقائمة المساعدة كانت تُرسل عبر Mineflayer. الآن تمر عبر إجراء chat الموجود في Starling فقط.
+const HORIZON_QUICK_ARGS = { player: /^[a-z0-9_]{1,16}$/i, name: /^[\w\u0600-\u06FF-]{1,24}$/ };
+function horizonBuildQuick(kind, arg) {
+  const tpl = QTPL_DEFAULT[kind];
+  if (!tpl) throw new Error('أمر سريع غير معروف');
+  const slot = /\{(\w+)\}/.exec(tpl);
+  if (!slot) return tpl;
+  const rule = HORIZON_QUICK_ARGS[slot[1]];
+  const value = String(arg || '').trim();
+  if (!rule || !rule.test(value)) throw new Error('قيمة غير صالحة للأمر السريع');
+  return tpl.replace('{' + slot[1] + '}', value);
+}
+// طابور رسائل الشات: رسالة كل 1.1 ثانية حتى ما يطرد السيرفر من كثر الرسائل
+let horizonChatChain = Promise.resolve();
+function horizonSendChat(message) {
+  const text = String(message || '').replace(/[\r\n]/g, ' ').slice(0, 200);
+  horizonChatChain = horizonChatChain.then(async () => {
+    try {
+      await starlingAdapter.action('chat', { message: text });
+      horizonDiag('info', 'starling.chat.ok', { message: text });
+    } catch (e) {
+      horizonDiag('error', 'starling.chat.failed', { message: text, error: e.message });
+    }
+    await new Promise((r) => setTimeout(r, 1100));
+  });
+  return horizonChatChain;
+}
+
 // ---------------------------- تحميل الواجهة ----------------------------
 function loadHtml() {
   const src = fs.readFileSync(__filename, 'utf8');
@@ -3926,6 +3955,19 @@ io.on('connection', (socket) => {
       horizonDiag('info','starling.action.ok',{action,args:payload.args||{},durationMs:Date.now()-started,result:data});
       socket.emit('horizon:result',{data});
     }catch(e){horizonDiag('error','starling.action.failed',{action,args:payload&&payload.args||{},durationMs:Date.now()-started,error:e.message,stack:e.stack});socket.emit('horizon:result',{error:e.message});}
+  });
+  socket.on('horizon:qcmd', async (payload) => {
+    try {
+      const text = horizonBuildQuick(payload && payload.kind, payload && payload.arg);
+      await starlingAdapter.action('chat', { message: text });
+      socket.emit('horizon:result', { data: { sent: text } });
+    } catch (e) {
+      socket.emit('horizon:result', { error: e.message });
+    }
+  });
+  socket.on('horizon:help', () => {
+    for (const line of HELP_LINES) horizonSendChat(line);
+    socket.emit('horizon:result', { data: { queued: HELP_LINES.length } });
   });
   socket.on('horizon:status', async () => {
     try { socket.emit('horizon:result', { data: await horizonControl.status() }); }
