@@ -1029,18 +1029,19 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
 });
 
 const CONTROL_ACTIONS = Object.freeze({
-  forward: 'move forward 0.35',
-  back: 'move back 0.35',
-  left: 'move left 0.35',
-  right: 'move right 0.35',
+  forward: 'w',
+  back: 's',
+  left: 'a',
+  right: 'd',
   'look-left': 'turn -15 0 --over 0.2',
   'look-right': 'turn 15 0 --over 0.2',
   'look-up': 'turn 0 -15 --over 0.2',
   'look-down': 'turn 0 15 --over 0.2',
   jump: 'jump',
-  stop: 'stop'
+  stop: 'release'
 });
 let controlActionBusy = false;
+const controlDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
 app.post('/api/control/action', async (req, res) => {
   const action = req.body && req.body.action;
   const command = CONTROL_ACTIONS[action];
@@ -1048,9 +1049,17 @@ app.post('/api/control/action', async (req, res) => {
   if (controlActionBusy && action !== 'stop') return res.status(409).json({ ok: false, error: 'انتظر انتهاء الحركة الحالية' });
   if (action !== 'stop') controlActionBusy = true;
   try {
-    const data = await horizon.request(command, 7000);
+    let data;
+    if (['forward','back','left','right'].includes(action)) {
+      await horizon.request('key ' + command + ' down', 7000);
+      await controlDelay(700);
+      data = await horizon.request('key ' + command + ' up', 7000);
+    } else {
+      data = await horizon.request(command, 7000);
+    }
     res.json({ ok: true, action, data });
   } catch (error) {
+    try { if (['forward','back','left','right'].includes(action)) await horizon.request('release', 3000); } catch (_) {}
     res.status(503).json({ ok: false, error: error.message });
   } finally {
     if (action !== 'stop') controlActionBusy = false;
