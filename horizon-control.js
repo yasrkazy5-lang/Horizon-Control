@@ -1625,6 +1625,7 @@ app.post('/api/automation/ores/practical-test', async (req,res) => {
       const after=await horizon.request('inventory',9000);
       const allItems=new Set([...Object.keys(before.counts||{}),...Object.keys(after.counts||{})]), delta={};
       for(const item of allItems){const change=Number((after.counts||{})[item]||0)-Number((before.counts||{})[item]||0);if(change)delta[item]=change;}
+      if(!Object.values(delta).some(change=>change>0)) throw new Error('لم تُسجّل زيادة في أي عنصر بعد التكسير والجمع؛ لا يمكن اعتبار اختبار الجمع ناجحًا.');
       log('التحقق من الإنفنتوري',true,{item_deltas:delta});
       return {delta};
     });
