@@ -236,6 +236,14 @@ const STUDIO_HTML = String.raw`<!doctype html>
     .control-card{padding:18px;border:1px solid #c5d1d5;border-radius:12px;background:rgba(255,255,255,.5);min-width:0}
     .control-heading{font-size:14px;font-weight:700;margin-bottom:16px}
     .move-pad,.look-pad{display:grid;grid-template-columns:repeat(3, minmax(0,1fr));gap:9px;max-width:290px;margin:0 auto}
+    .joystick-wrap{display:flex;flex-direction:column;align-items:center;gap:14px;padding:8px 0 2px}
+    .joystick-base{position:relative;width:190px;height:190px;border-radius:50%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:radial-gradient(circle at 50% 45%,#dce5e8 0 35%,#aebdc3 36% 62%,#71858d 63% 100%);border:4px solid #71858d;box-shadow:inset 0 5px 12px #fff9,inset 0 -8px 14px #263b4438,0 7px 0 #52666e,0 12px 18px #172b352b;overflow:hidden}
+    .joystick-base:before{content:"";position:absolute;inset:18%;border:2px dashed #71858d66;border-radius:50%;pointer-events:none}
+    .joystick-direction{position:absolute;color:#52656d;font-size:18px;font-weight:900;pointer-events:none;text-shadow:0 1px #fff}
+    .joystick-direction.north{top:8px;left:calc(50% - 8px)}.joystick-direction.east{right:8px;top:calc(50% - 11px)}.joystick-direction.south{bottom:8px;left:calc(50% - 8px)}.joystick-direction.west{left:8px;top:calc(50% - 11px)}
+    .joystick-knob{position:absolute;left:50%;top:50%;width:76px;height:76px;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 35% 25%,#fff,#c7d5da 60%,#82979f);border:3px solid #6e838b;box-shadow:inset 0 4px 6px #fff,0 5px 0 #647981,0 8px 13px #152a3544;color:#40545c;font-size:29px;pointer-events:none;transition:box-shadow .08s}
+    .joystick-base.is-active .joystick-knob{box-shadow:inset 0 3px 6px #ffffff99,0 2px 0 #647981,0 4px 8px #152a3544}
+    .joystick-stop{width:66px;height:58px;min-height:58px}
     .control-btn{min-height:68px;border:2px solid #819198;border-radius:14px;background:linear-gradient(145deg,#f5f8f9,#bdcbd0);color:#263740;font:800 22px system-ui;box-shadow:inset 2px 2px #fff,inset -2px -2px rgba(0,0,0,.14),0 4px 0 #87979d;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:contain}
     .control-btn small{display:block;font-size:11px;font-weight:700;margin-top:3px;pointer-events:none}
     .control-btn:active,.control-btn.is-pressed{transform:translateY(2px) scale(.97);box-shadow:inset 2px 2px rgba(0,0,0,.16),0 1px 0 #87979d;background:#b8c8ce}
@@ -266,7 +274,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
     .control-hint{text-align:center;margin-top:14px}
     .control-feedback{margin-top:18px;padding:12px;border:1px solid #c5d1d5;border-radius:8px;background:#edf3f5;font-size:13px}
     .control-tools{margin-top:18px}.control-tool-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.tool-btn{min-height:58px;font-size:20px}.toggle-btn.is-active,.hotbar-select.is-active{background:linear-gradient(#d9f0df,#a9d2b4);border-color:#4d9861;color:#173d24}.hotbar-control-heading{margin-top:18px}.control-hotbar{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:7px}.hotbar-select{min-width:0;min-height:42px;border:2px solid #819198;border-radius:7px;background:linear-gradient(#f5f8f9,#cbd7db);color:#263740;font:800 16px system-ui;box-shadow:inset 2px 2px #fff,0 2px 0 #87979d;cursor:pointer}.move-btn{touch-action:none}
-    @media(max-width:700px){.control-panel{padding:15px}.control-layout{grid-template-columns:1fr}.control-card{padding:14px}.control-btn{min-height:62px}.control-tool-row{grid-template-columns:repeat(2,minmax(0,1fr))}.control-hotbar{gap:5px}.hotbar-select{min-height:38px}}
+    @media(max-width:700px){.control-panel{padding:15px}.control-layout{grid-template-columns:1fr}.control-card{padding:14px}.control-btn{min-height:62px}.joystick-base{width:180px;height:180px}.joystick-knob{width:72px;height:72px}.control-tool-row{grid-template-columns:repeat(2,minmax(0,1fr))}.control-hotbar{gap:5px}.hotbar-select{min-height:38px}}
     .player-showcase{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 0 16px;padding:12px 16px;border:1.5px solid rgba(255,255,255,.88);border-radius:12px;background:rgba(247,250,251,.45);min-height:112px}.player-showcase-info{display:flex;align-items:center;gap:12px;min-width:0}.player-showcase-face{width:64px;height:64px;object-fit:cover;image-rendering:pixelated;border:1px solid #aab9be;border-radius:8px;background:#d2dfe3}.player-showcase-name{font-size:15px;font-weight:750;overflow-wrap:anywhere}.player-showcase-caption{margin-top:4px;color:var(--muted);font-size:11px}.player-showcase-body{width:76px;height:104px;object-fit:contain;object-position:center bottom;flex:0 0 auto}.player-showcase-fallback{color:var(--muted);font-size:11px;max-width:92px;text-align:center}.player-row-avatar-wrap{width:42px;height:42px;flex:0 0 42px}@media(max-width:390px){.player-showcase{padding:10px 12px}.player-showcase-face{width:54px;height:54px}.player-showcase-body{width:66px;height:92px}}
     .extra-info { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
     .extra-card { min-width:0; padding:16px 18px; border:1.5px solid rgba(255,255,255,.88); border-radius:12px; background:rgba(247,250,251,.42); }
@@ -373,12 +381,13 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <div class="control-layout">
           <div class="control-card">
             <div class="control-heading">الحركة</div>
-            <div class="move-pad" aria-label="أزرار الحركة">
-              <button class="control-btn move-btn" data-action="forward" type="button">▲<small>قدّام</small></button>
-              <button class="control-btn move-btn" data-action="left" type="button">◀<small>شمال</small></button>
-              <button class="control-btn stop-btn" data-action="stop" type="button">■<small>إيقاف</small></button>
-              <button class="control-btn move-btn" data-action="right" type="button">▶<small>يمين</small></button>
-              <button class="control-btn move-btn" data-action="back" type="button">▼<small>ورا</small></button>
+            <div class="joystick-wrap" aria-label="عصا تحكم الحركة">
+              <div class="joystick-base" id="move-joystick" role="application" aria-label="حرّك إصبعك داخل الدائرة للتحرك في الاتجاه المطلوب">
+                <span class="joystick-direction north">▲</span><span class="joystick-direction east">▶</span>
+                <span class="joystick-direction south">▼</span><span class="joystick-direction west">◀</span>
+                <div class="joystick-knob" id="move-joystick-knob"><span>✥</span></div>
+              </div>
+              <button class="control-btn stop-btn joystick-stop" data-action="stop" type="button">■<small>إيقاف</small></button>
             </div>
             <button class="control-btn jump-btn" data-action="jump" type="button">⤒ قفز</button>
           </div>
@@ -770,46 +779,87 @@ const STUDIO_HTML = String.raw`<!doctype html>
       if (!quiet && controlFeedback) controlFeedback.textContent = 'تم إرسال: ' + (controlLabels[action] || action.replace('slot-','اختيار الخانة '));
       return result;
     }
-    const moveButtons = document.querySelectorAll('.move-btn[data-action]');
-    moveButtons.forEach(button => {
-      let pointerHeld = false;
-      const direction = button.dataset.action;
-      button.addEventListener('contextmenu', event => event.preventDefault());
-      button.addEventListener('selectstart', event => event.preventDefault());
-      button.addEventListener('pointerdown', async event => {
-        event.preventDefault();
-        if (pointerHeld) return;
-        pointerHeld = true;
-        button.classList.add('is-pressed');
-        try { button.setPointerCapture(event.pointerId); } catch (_) {}
-        try {
-          await sendControl('hold-' + direction, true);
-          if (controlFeedback) controlFeedback.textContent = 'الحركة مستمرة — ارفع إصبعك للتوقف';
-        } catch(error) {
-          pointerHeld = false;
-          button.classList.remove('is-pressed');
-          if (controlFeedback) controlFeedback.textContent = 'فشل الحركة: ' + error.message;
-        }
-      });
-      const release = async () => {
-        if (!pointerHeld) return;
-        pointerHeld = false;
-        button.classList.remove('is-pressed');
-        try { await sendControl('release-' + direction, true); }
-        catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل إيقاف الاتجاه: ' + error.message; }
+    const joystick = $('move-joystick');
+    const joystickKnob = $('move-joystick-knob');
+    if (joystick && joystickKnob) {
+      let joystickPointer = null;
+      let activeDirections = [];
+      let movementQueue = Promise.resolve();
+      const queueMovement = task => {
+        movementQueue = movementQueue.then(task, task).catch(error => {
+          if (controlFeedback) controlFeedback.textContent = 'تعذر تغيير اتجاه الحركة: ' + error.message;
+        });
+        return movementQueue;
       };
-      button.addEventListener('pointerup', release);
-      button.addEventListener('pointercancel', release);
-      button.addEventListener('lostpointercapture', release);
-      button.addEventListener('contextmenu', event => event.preventDefault());
-    });
+      const directionForPoint = (clientX, clientY) => {
+        const rect = joystick.getBoundingClientRect();
+        const dx = clientX - (rect.left + rect.width / 2);
+        const dy = clientY - (rect.top + rect.height / 2);
+        const radius = rect.width * .34;
+        const distance = Math.hypot(dx,dy);
+        const scale = distance > radius ? radius / distance : 1;
+        const x = dx * scale, y = dy * scale;
+        const deadZone = rect.width * .12;
+        const directions = [];
+        if (distance > deadZone) {
+          if (Math.abs(y) > deadZone * .7) directions.push(y < 0 ? 'forward' : 'back');
+          if (Math.abs(x) > deadZone * .7) directions.push(x < 0 ? 'left' : 'right');
+        }
+        return {x,y,directions};
+      };
+      const updateJoystick = (clientX,clientY) => {
+        const pos = directionForPoint(clientX,clientY);
+        joystickKnob.style.left = 'calc(50% + ' + pos.x + 'px)';
+        joystickKnob.style.top = 'calc(50% + ' + pos.y + 'px)';
+        if (pos.directions.join(',') !== activeDirections.join(',')) {
+          const previous = activeDirections.slice();
+          activeDirections = pos.directions;
+          queueMovement(async () => {
+            for (const direction of previous) await sendControl('release-' + direction, true);
+            for (const direction of pos.directions) await sendControl('hold-' + direction, true);
+          });
+        }
+        joystick.classList.toggle('is-active', pos.directions.length > 0);
+      };
+      const releaseJoystick = () => {
+        if (joystickPointer === null) return;
+        joystickPointer = null;
+        const previous = activeDirections.slice();
+        activeDirections = [];
+        joystick.classList.remove('is-active');
+        joystickKnob.style.left = '50%';
+        joystickKnob.style.top = '50%';
+        queueMovement(async () => {
+          for (const direction of previous) await sendControl('release-' + direction, true);
+        });
+      };
+      joystick.addEventListener('contextmenu', event => event.preventDefault());
+      joystick.addEventListener('selectstart', event => event.preventDefault());
+      joystick.addEventListener('pointerdown', event => {
+        event.preventDefault();
+        if (joystickPointer !== null) return;
+        joystickPointer = event.pointerId;
+        try { joystick.setPointerCapture(event.pointerId); } catch (_) {}
+        updateJoystick(event.clientX,event.clientY);
+      });
+      joystick.addEventListener('pointermove', event => {
+        if (event.pointerId !== joystickPointer) return;
+        event.preventDefault();
+        updateJoystick(event.clientX,event.clientY);
+      });
+      joystick.addEventListener('pointerup', event => {
+        if (event.pointerId === joystickPointer) { event.preventDefault(); releaseJoystick(); }
+      });
+      joystick.addEventListener('pointercancel', releaseJoystick);
+      joystick.addEventListener('lostpointercapture', releaseJoystick);
+    }
     document.querySelectorAll('.control-btn[data-action]:not(.move-btn),.hotbar-select[data-action]').forEach(button => {
       button.addEventListener('click', async () => {
         const action = button.dataset.action;
         if (action === 'stop') {
           try { await sendControl('stop'); }
           catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل الإيقاف: ' + error.message; }
-          document.querySelectorAll('.move-btn').forEach(item => item.dataset.pointerHeld = 'false');
+          if (joystick) { joystick.classList.remove('is-active'); if (joystickKnob) { joystickKnob.style.left='50%'; joystickKnob.style.top='50%'; } }
           return;
         }
         const toggle = button.dataset.toggle;
