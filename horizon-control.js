@@ -897,17 +897,19 @@ const STUDIO_HTML = String.raw`<!doctype html>
     if (cameraJoystick && cameraKnob) {
       let cameraPointer = null;
       let lastX = 0, lastY = 0, pendingYaw = 0, pendingPitch = 0;
-      let cameraFlush = null, cameraQueue = Promise.resolve();
-      const queueCamera = (yaw,pitch) => {
-        cameraQueue = cameraQueue.then(() => sendControl('look-delta', true, {yaw,pitch}), () => sendControl('look-delta', true, {yaw,pitch}))
-          .catch(error => { if (controlFeedback) controlFeedback.textContent = 'تعذر تدوير الكاميرا: ' + error.message; });
-      };
+      let cameraFlush = null, cameraBusy = false;
       const flushCamera = () => {
-        if (!pendingYaw && !pendingPitch) return;
-        const yaw = Math.max(-18,Math.min(18,pendingYaw));
-        const pitch = Math.max(-18,Math.min(18,pendingPitch));
+        if (cameraBusy || (!pendingYaw && !pendingPitch)) return;
+        const yaw = Math.max(-24,Math.min(24,pendingYaw));
+        const pitch = Math.max(-24,Math.min(24,pendingPitch));
         pendingYaw -= yaw; pendingPitch -= pitch;
-        queueCamera(Math.round(yaw*100)/100,Math.round(pitch*100)/100);
+        cameraBusy = true;
+        sendControl('look-delta', true, {yaw:Math.round(yaw*100)/100,pitch:Math.round(pitch*100)/100})
+          .catch(error => { if (controlFeedback) controlFeedback.textContent = 'تعذر تدوير الكاميرا: ' + error.message; })
+          .finally(() => {
+            cameraBusy = false;
+            if (Math.abs(pendingYaw) >= 0.5 || Math.abs(pendingPitch) >= 0.5) flushCamera();
+          });
       };
       const stopCameraFlush = () => {
         if (cameraFlush !== null) { clearInterval(cameraFlush); cameraFlush = null; }
@@ -936,14 +938,14 @@ const STUDIO_HTML = String.raw`<!doctype html>
         cameraPointer=event.pointerId; lastX=event.clientX; lastY=event.clientY;
         try{cameraJoystick.setPointerCapture(event.pointerId);}catch(_){}
         cameraJoystick.classList.add('is-active'); moveCameraKnob(lastX,lastY);
-        cameraFlush=setInterval(flushCamera,70);
+        cameraFlush=setInterval(flushCamera,35);
       });
       cameraJoystick.addEventListener('pointermove',event=>{
         if(event.pointerId!==cameraPointer)return;
         event.preventDefault();
         const dx=event.clientX-lastX,dy=event.clientY-lastY;
         lastX=event.clientX;lastY=event.clientY;
-        pendingYaw+=dx*.32; pendingPitch+=dy*.32;
+        pendingYaw+=dx*.48; pendingPitch+=dy*.48;
         moveCameraKnob(event.clientX,event.clientY);
       });
       cameraJoystick.addEventListener('pointerup',event=>{if(event.pointerId===cameraPointer){event.preventDefault();releaseCamera();}});
@@ -1280,7 +1282,7 @@ app.post('/api/control/action', async (req, res) => {
         const safeYaw = Math.max(-18, Math.min(18, yaw));
         const safePitch = Math.max(-18, Math.min(18, pitch));
         if (Math.abs(safeYaw) < 0.01 && Math.abs(safePitch) < 0.01) return 'لا يوجد تغيير';
-        return horizon.request('turn ' + safeYaw + ' ' + safePitch + ' --over 0.08', 7000);
+        return horizon.request('turn ' + safeYaw + ' ' + safePitch + ' --over 0.04', 7000);
       }
       if (action === 'stop') {
         const results = await Promise.allSettled(
