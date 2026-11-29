@@ -371,6 +371,12 @@ const STUDIO_HTML = String.raw`<!doctype html>
     .automation-progress{height:9px;margin-top:12px;border-radius:8px;background:#cbd7db;overflow:hidden}
     .automation-progress>span{display:block;height:100%;width:0;background:#57936b;transition:width .2s}
     @media(max-width:700px){.ore-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-height:58vh}.automation-panel{padding:14px}.ore-option{padding:8px;gap:6px}.ore-option img{width:34px;height:34px;flex-basis:34px}.ore-option label{font-size:11px}}
+    .diagnostic-box{margin-bottom:18px;padding:14px;border:1px solid #aebfc5;border-radius:10px;background:#e9f0f2}
+    .diagnostic-title{font-weight:750;font-size:15px;margin-bottom:6px}
+    .diagnostic-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
+    .diagnostic-report{margin-top:12px;padding:12px;border:1px solid #b9c8cd;border-radius:8px;background:#f7fafb;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;font:12px/1.6 ui-monospace,monospace;max-height:300px;overflow:auto}
+    .diagnostic-copy[hidden]{display:none!important}
+
 
   </style>
 </head>
@@ -444,6 +450,12 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <div class="control-feedback" id="control-feedback" role="status" aria-live="polite">جاهز للتحكم — اضغط مطولًا على اتجاه للحركة المستمرة</div>
       </section>
       <section class="automation-panel" id="automation-panel" hidden aria-label="الأوتوماتيكيات">
+        <div class="diagnostic-box">
+          <div class="diagnostic-title">فحص Horizon وStarling الشامل</div>
+          <div class="automation-note">يفحص تشغيل الموقع وملف الاتصال ومصادقة Starling وقراءة status وstate وinventory والبحث التجريبي عن خام الفحم. لا ينفذ حركة أو تكسيرًا أو تغييرًا في العالم.</div>
+          <div class="diagnostic-actions"><button class="automation-action" id="diagnostic-run" type="button">اختبار شامل</button><button class="automation-action diagnostic-copy" id="diagnostic-copy" type="button" hidden>نسخ التقرير</button></div>
+          <div class="diagnostic-report" id="diagnostic-report" role="status" aria-live="polite">لم يبدأ الاختبار بعد.</div>
+        </div>
         <div class="automation-intro"><strong>جامع الخامات التلقائي</strong><span class="automation-note">مرحلة الفحص: قراءة الإنفنتوري والبحث عن الخام فقط — بدون تكسير أو تحريك.</span></div>
         <div class="automation-note">حدد الخامات واكتب الكمية المطلوبة. الكمية محفوظة كإعداد مبدئي للمرحلة التالية؛ الاختبار الحالي يفحص خامًا واحدًا في كل مرة.</div>
         <div class="automation-note" style="margin:12px 0 8px">الخامات المتاحة</div>
@@ -1032,6 +1044,40 @@ const STUDIO_HTML = String.raw`<!doctype html>
         catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل التحكم: ' + error.message; }
       });
     });
+    const diagnosticRun=$('diagnostic-run');
+    const diagnosticCopy=$('diagnostic-copy');
+    const diagnosticReport=$('diagnostic-report');
+    let diagnosticText='';
+    diagnosticRun?.addEventListener('click',async()=>{
+      diagnosticRun.disabled=true;
+      diagnosticCopy.hidden=true;
+      diagnosticText='';
+      if(diagnosticReport)diagnosticReport.textContent='بدأ الفحص الشامل... انتظر حتى تنتهي كل الاختبارات.';
+      try{
+        const response=await fetch('/api/automation/diagnostics',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});
+        const result=await response.json();
+        if(!response.ok||!result.report)throw new Error(result.error||'تعذر استلام تقرير الاختبار');
+        diagnosticText=result.report.text;
+        if(diagnosticReport)diagnosticReport.textContent=diagnosticText;
+        diagnosticCopy.hidden=false;
+      }catch(error){
+        diagnosticText='HORIZON DIAGNOSTIC REPORT\nوقت التقرير: '+new Date().toISOString()+'\nالنتيجة: ERROR\nالسبب: '+error.message;
+        if(diagnosticReport)diagnosticReport.textContent=diagnosticText;
+        diagnosticCopy.hidden=false;
+      }finally{diagnosticRun.disabled=false;}
+    });
+    diagnosticCopy?.addEventListener('click',async()=>{
+      if(!diagnosticText)return;
+      try{
+        if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(diagnosticText);
+        else{
+          const area=document.createElement('textarea');area.value=diagnosticText;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();
+          const copied=document.execCommand('copy');area.remove();if(!copied)throw new Error('المتصفح منع النسخ');
+        }
+        diagnosticCopy.textContent='تم نسخ التقرير';
+        setTimeout(()=>{diagnosticCopy.textContent='نسخ التقرير';},1800);
+      }catch(error){diagnosticCopy.textContent='تعذر النسخ — حدّد التقرير وانسخه يدويًا';}
+    });
     const oreLog = $('ore-log');
     const oreInspect = $('ore-inspect');
     $('ore-clear')?.addEventListener('click',()=>{
@@ -1439,6 +1485,56 @@ app.post('/api/control/action', async (req, res) => {
     res.json({ok:true,action,data});
   } catch(error) {
     res.status(503).json({ok:false,error:error.message});
+  }
+});
+
+app.post('/api/automation/diagnostics', async (_req,res) => {
+  const checks=[];
+  const runCheck=async(name,task)=>{
+    const started=Date.now();
+    try{
+      const data=await task();
+      checks.push({name,ok:true,duration_ms:Date.now()-started,data});
+    }catch(error){
+      checks.push({name,ok:false,duration_ms:Date.now()-started,error:error.message});
+    }
+  };
+  try{
+    await runCheck('Web server',async()=>({running:true,port:WEB.port}));
+    await runCheck('Starling config file',async()=>{
+      const config=horizon.readConfig();
+      return {host:config.host,port:config.port,token_present:Boolean(config.token)};
+    });
+    await runControl(async()=>{
+      await runCheck('Starling authentication / status',()=>horizon.request('status',9000));
+      await runCheck('Game state',()=>horizon.request('state',9000));
+      await runCheck('Player inventory',()=>horizon.request('inventory',9000));
+      await runCheck('Read-only ore search (coal_ore)',()=>horizon.request('find-block minecraft:coal_ore 32',12000));
+    });
+    const passed=checks.filter(item=>item.ok).length;
+    const failed=checks.length-passed;
+    const report={
+      generated_at:new Date().toISOString(),
+      summary:{total:checks.length,passed,failed,overall:failed===0?'PASS':'ISSUES_FOUND'},
+      checks
+    };
+    const textReport=[
+      'HORIZON CONTROL — DIAGNOSTIC REPORT',
+      'Generated: '+report.generated_at,
+      'Overall: '+report.summary.overall,
+      'Passed: '+passed+'/'+checks.length,
+      'Failed: '+failed+'/'+checks.length,
+      '',
+      ...checks.flatMap((item,index)=>[
+        (index+1)+'. '+item.name+' — '+(item.ok?'PASS':'FAIL')+' ('+item.duration_ms+' ms)',
+        item.ok?'Response: '+JSON.stringify(item.data):'Error: '+item.error,
+        ''
+      ]),
+      'Safety: diagnostics used read-only commands only; no movement, block breaking, or inventory changes.'
+    ].join('\n');
+    res.json({ok:true,report:{...report,text:textReport}});
+  }catch(error){
+    res.status(500).json({ok:false,error:error.message});
   }
 });
 
