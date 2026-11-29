@@ -752,7 +752,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
               'look-left':'لف الكاميرا لليسار', 'look-right':'لف الكاميرا لليمين',
               'look-up':'النظر لأعلى', 'look-down':'النظر لأسفل', jump:'قفز', stop:'إيقاف الحركة'
             };
-            controlFeedback.textContent = 'تم تنفيذ: ' + labels[button.dataset.action];
+            const detail = result.data == null ? '' : ' — رد Starling: ' + (typeof result.data === 'string' ? result.data : JSON.stringify(result.data));
+            controlFeedback.textContent = 'تم إرسال: ' + labels[button.dataset.action] + detail;
           }
         } catch (error) {
           if (controlFeedback) controlFeedback.textContent = 'فشل التحكم: ' + error.message;
