@@ -236,10 +236,21 @@ const STUDIO_HTML = String.raw`<!doctype html>
     .control-card{padding:18px;border:1px solid #c5d1d5;border-radius:12px;background:rgba(255,255,255,.5);min-width:0}
     .control-heading{font-size:14px;font-weight:700;margin-bottom:16px}
     .move-pad,.look-pad{display:grid;grid-template-columns:repeat(3, minmax(0,1fr));gap:9px;max-width:290px;margin:0 auto}
-    .control-btn{min-height:68px;border:2px solid #819198;border-radius:8px;background:linear-gradient(#f5f8f9,#cbd7db);color:#263740;font:800 22px system-ui;box-shadow:inset 2px 2px #fff,inset -2px -2px rgba(0,0,0,.12),0 3px 0 #87979d;cursor:pointer;touch-action:manipulation;user-select:none}
-    .control-btn small{display:block;font-size:11px;font-weight:650;margin-top:3px}
-    .control-btn:active{transform:translateY(2px);box-shadow:inset 2px 2px rgba(0,0,0,.12);background:#b8c8ce}
+    .control-btn{min-height:68px;border:2px solid #819198;border-radius:14px;background:linear-gradient(145deg,#f5f8f9,#bdcbd0);color:#263740;font:800 22px system-ui;box-shadow:inset 2px 2px #fff,inset -2px -2px rgba(0,0,0,.14),0 4px 0 #87979d;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:contain}
+    .control-btn small{display:block;font-size:11px;font-weight:700;margin-top:3px;pointer-events:none}
+    .control-btn:active,.control-btn.is-pressed{transform:translateY(2px) scale(.97);box-shadow:inset 2px 2px rgba(0,0,0,.16),0 1px 0 #87979d;background:#b8c8ce}
     .control-btn:disabled{opacity:.5;cursor:wait}
+    .control-panel,.control-panel *{ -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+    .control-btn,.hotbar-select{ -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+    .move-btn{touch-action:none;pointer-events:auto}
+    .move-pad .move-btn{width:76px;height:76px;min-height:76px;justify-self:center;align-self:center;border-radius:50%;font-size:25px;background:radial-gradient(circle at 35% 28%,#fff,#d2dce0 62%,#9eafb6);box-shadow:inset 0 3px 5px rgba(255,255,255,.9),inset 0 -4px 7px rgba(0,0,0,.15),0 5px 0 #84969d}
+    .move-pad [data-action="stop"]{width:62px;height:62px;min-height:62px;border-radius:50%;font-size:18px}
+    .look-pad .look-btn{border-radius:50%;min-height:64px;width:64px;justify-self:center}
+    .tool-btn{border-radius:18px;min-height:68px}
+    .tool-btn[data-action="attack"]{border-radius:50%;width:82px;height:82px;justify-self:center;background:radial-gradient(circle at 35% 25%,#fff0ec,#e6a69c 65%,#b66b62);border-color:#a85d54;color:#54231f;font-size:25px;box-shadow:inset 0 3px 5px rgba(255,255,255,.8),0 5px 0 #98554d}
+    .tool-btn[data-action="jump"]{border-radius:50%}
+    .toggle-btn.is-active,.hotbar-select.is-active{background:linear-gradient(#d9f0df,#a9d2b4);border-color:#4d9861;color:#173d24}
+    .hotbar-select{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
     .move-pad [data-action="forward"]{grid-column:2;grid-row:1}
     .move-pad [data-action="left"]{grid-column:1;grid-row:2}
     .move-pad [data-action="stop"]{grid-column:2;grid-row:2;background:linear-gradient(#f6e7e4,#d9b9b2)}
@@ -763,22 +774,27 @@ const STUDIO_HTML = String.raw`<!doctype html>
     moveButtons.forEach(button => {
       let pointerHeld = false;
       const direction = button.dataset.action;
+      button.addEventListener('contextmenu', event => event.preventDefault());
+      button.addEventListener('selectstart', event => event.preventDefault());
       button.addEventListener('pointerdown', async event => {
         event.preventDefault();
         if (pointerHeld) return;
         pointerHeld = true;
-        button.setPointerCapture?.(event.pointerId);
+        button.classList.add('is-pressed');
+        try { button.setPointerCapture(event.pointerId); } catch (_) {}
         try {
           await sendControl('hold-' + direction, true);
           if (controlFeedback) controlFeedback.textContent = 'الحركة مستمرة — ارفع إصبعك للتوقف';
         } catch(error) {
           pointerHeld = false;
+          button.classList.remove('is-pressed');
           if (controlFeedback) controlFeedback.textContent = 'فشل الحركة: ' + error.message;
         }
       });
       const release = async () => {
         if (!pointerHeld) return;
         pointerHeld = false;
+        button.classList.remove('is-pressed');
         try { await sendControl('release-' + direction, true); }
         catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل إيقاف الاتجاه: ' + error.message; }
       };
