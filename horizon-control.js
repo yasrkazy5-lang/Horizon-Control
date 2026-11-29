@@ -480,7 +480,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
           <div class="ore-option"><input type="checkbox" id="ore-nether_gold_ore" value="nether_gold_ore"><img src="/assets/minecraft/rendered/nether_gold_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-nether_gold_ore">خام ذهب النذر</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
           <div class="ore-option"><input type="checkbox" id="ore-ancient_debris" value="ancient_debris"><img src="/assets/minecraft/rendered/ancient_debris.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-ancient_debris">الحطام القديم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
         </div>
-        <div class="automation-actions"><button class="automation-action" id="ore-inspect" type="button">اختبار البحث والإنفنتوري</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
+        <div class="automation-actions"><button class="automation-action" id="ore-inspect" type="button">اختبار البحث والإنفنتوري</button><button class="automation-action" id="ore-practical" type="button">اختبار عملي للاعب والتعدين</button><button class="automation-action diagnostic-copy" id="ore-practical-copy" type="button" hidden>نسخ تقرير الاختبار</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
         <div class="automation-progress"><span id="ore-progress"></span></div>
         <div class="automation-log" id="ore-log" role="status" aria-live="polite">جاهز للفحص. اختر خامًا واحدًا ثم اضغط اختبار البحث والإنفنتوري.</div>
       </section>
@@ -1078,6 +1078,35 @@ const STUDIO_HTML = String.raw`<!doctype html>
         setTimeout(()=>{diagnosticCopy.textContent='نسخ التقرير';},1800);
       }catch(error){diagnosticCopy.textContent='تعذر النسخ — حدّد التقرير وانسخه يدويًا';}
     });
+    const practicalButton=$('ore-practical');
+    const practicalCopy=$('ore-practical-copy');
+    let practicalReport='';
+    practicalButton?.addEventListener('click',async()=>{
+      const selected=[...document.querySelectorAll('#ore-grid input[type="checkbox"]:checked')];
+      if(selected.length!==1){if($('ore-log'))$('ore-log').textContent='للاختبار العملي اختر خامًا واحدًا فقط.';return;}
+      practicalButton.disabled=true;practicalCopy.hidden=true;practicalReport='';
+      if($('ore-log'))$('ore-log').textContent='بدأ الاختبار العملي...';
+      try{
+        const response=await fetch('/api/automation/ores/practical-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ore:selected[0].value}),cache:'no-store'});
+        const result=await response.json();
+        practicalReport=result.report||('HORIZON PRACTICAL TEST\\n'+(result.error||'Unknown error'));
+        if($('ore-log'))$('ore-log').textContent=practicalReport;
+        practicalCopy.hidden=false;
+        const progress=$('ore-progress');if(progress)progress.style.width=(result.ok?'100%':'0%');
+      }catch(error){
+        practicalReport='HORIZON PRACTICAL TEST\\nالنتيجة: ERROR\\nالسبب: '+error.message;
+        if($('ore-log'))$('ore-log').textContent=practicalReport;
+        practicalCopy.hidden=false;
+      }finally{practicalButton.disabled=false;}
+    });
+    practicalCopy?.addEventListener('click',async()=>{
+      if(!practicalReport)return;
+      try{
+        if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(practicalReport);
+        else{const area=document.createElement('textarea');area.value=practicalReport;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();const ok=document.execCommand('copy');area.remove();if(!ok)throw new Error('copy failed');}
+        practicalCopy.textContent='تم النسخ';setTimeout(()=>{practicalCopy.textContent='نسخ تقرير الاختبار';},1600);
+      }catch(_){practicalCopy.textContent='انسخ التقرير يدويًا من السجل';}
+    });
     const oreLog = $('ore-log');
     const oreInspect = $('ore-inspect');
     $('ore-clear')?.addEventListener('click',()=>{
@@ -1551,6 +1580,69 @@ app.post('/api/automation/ores/inspect', async (req,res) => {
     res.json({ok:true,ore,...result,checked_at:new Date().toISOString(),mining:false});
   } catch(error) {
     res.status(503).json({ok:false,error:error.message,mining:false});
+  }
+});
+
+app.post('/api/automation/ores/practical-test', async (req,res) => {
+  const ore=String(req.body && req.body.ore || '');
+  if(!INSPECTABLE_ORES.has(ore)) return res.status(400).json({ok:false,error:'نوع الخام غير مسموح'});
+  const checks=[];
+  const log=(name,ok,data)=>checks.push({name,ok,data});
+  const started=Date.now();
+  try {
+    const result=await runControl(async()=>{
+      const state=await horizon.request('state',9000);
+      const mode=String(state.gamemode || state.game_mode || '').toLowerCase();
+      log('قراءة حالة اللعبة',true,{gamemode:mode,position:state.player && state.player.position});
+      if(mode!=='survival') throw new Error('حوّل العالم إلى Survival أولًا. الوضع الحالي: '+(mode||'غير معروف'));
+      const before=await horizon.request('inventory',9000);
+      const counts=before.counts || {};
+      const tierRank={wooden:1,stone:2,copper:2,iron:3,diamond:4,netherite:5};
+      const minimum=ore==='ancient_debris'?'diamond':
+        (['iron_ore','deepslate_iron_ore','gold_ore','deepslate_gold_ore','redstone_ore','deepslate_redstone_ore','lapis_ore','deepslate_lapis_ore','diamond_ore','deepslate_diamond_ore','emerald_ore','deepslate_emerald_ore'].includes(ore)?'iron':
+        (['copper_ore','deepslate_copper_ore'].includes(ore)?'stone':'wooden'));
+      const candidates=['netherite','diamond','iron','copper','stone','wooden'];
+      const pickaxe=candidates.find(t=>tierRank[t]>=tierRank[minimum] && Number(counts['minecraft:'+t+'_pickaxe']||0)>0);
+      if(!pickaxe) throw new Error('لا توجد بيكاكس مناسبة. المطلوب على الأقل: '+minimum);
+      await horizon.request('select minecraft:'+pickaxe+'_pickaxe',9000);
+      log('اختيار البيكاكس',true,{item:'minecraft:'+pickaxe+'_pickaxe',minimum});
+      const found=await horizon.request('find-block minecraft:'+ore+' 32',12000);
+      if(!found || !Array.isArray(found.nearest) || !found.nearest.length || !Array.isArray(found.nearest[0].pos) || found.nearest[0].pos.length!==3) throw new Error('لم يرجع Starling إحداثيات خام صالحة؛ لم يبدأ التحرك أو التكسير.');
+      const target=found.nearest[0], coords=target.pos.map(Number);
+      if(!coords.every(Number.isFinite)) throw new Error('إحداثيات الخام غير صالحة.');
+      const [x,y,z]=coords;
+      log('العثور على الخام',true,{ore:'minecraft:'+ore,pos:coords,distance:target.distance});
+      if(!Number.isFinite(Number(target.distance)) || Number(target.distance)>8) throw new Error('الخام خارج حد الاختبار (8 بلوكات). لم يتم التحرك أو التكسير.');
+      await horizon.request('goto '+x+' '+y+' '+z+' --near 2.5',22000);
+      const moved=await horizon.request('state',9000);
+      log('حركة اللاعب نحو الخام',true,{position:moved.player && moved.player.position,target:coords});
+      await horizon.request('look-at block '+x+' '+y+' '+z,9000);
+      log('توجيه الكاميرا',true,{target:coords});
+      const broken=await horizon.request('break '+x+' '+y+' '+z+' --timeout 8',11000);
+      log('تكسير خام واحد',true,broken);
+      const collected=await horizon.request('collect 6',12000);
+      log('جمع العناصر الساقطة',true,collected);
+      const after=await horizon.request('inventory',9000);
+      const allItems=new Set([...Object.keys(before.counts||{}),...Object.keys(after.counts||{})]), delta={};
+      for(const item of allItems){const change=Number((after.counts||{})[item]||0)-Number((before.counts||{})[item]||0);if(change)delta[item]=change;}
+      log('التحقق من الإنفنتوري',true,{item_deltas:delta});
+      return {delta};
+    });
+    const passed=checks.filter(c=>c.ok).length;
+    const report=['HORIZON CONTROL — PRACTICAL ORE TEST','Generated: '+new Date().toISOString(),'Ore: minecraft:'+ore,'Overall: PASS','Steps: '+passed+'/'+checks.length,'',
+      ...checks.flatMap((c,i)=>[(i+1)+'. '+c.name+' — PASS','Response: '+JSON.stringify(c.data),'']),
+      'Inventory changes: '+JSON.stringify(result.delta),
+      'Safety: خام واحد فقط؛ حد الحركة 8 بلوكات؛ لا توجد حلقة تعدين متكررة.'
+    ].join('\\n');
+    res.json({ok:true,report,checks,elapsed_ms:Date.now()-started});
+  } catch(error) {
+    log('إيقاف الاختبار بسبب خطأ',false,error.message);
+    try { await horizon.request('release',4000); } catch (_) {}
+    const report=['HORIZON CONTROL — PRACTICAL ORE TEST','Generated: '+new Date().toISOString(),'Ore: minecraft:'+ore,'Overall: FAILED','Error: '+error.message,'',
+      ...checks.flatMap((c,i)=>[(i+1)+'. '+c.name+' — '+(c.ok?'PASS':'FAIL'),'Response: '+JSON.stringify(c.data),'']),
+      'Safety: توقف الاختبار عند أول خطأ وتم طلب تحرير أزرار التحكم.'
+    ].join('\\n');
+    res.status(503).json({ok:false,error:error.message,report,checks,elapsed_ms:Date.now()-started});
   }
 });
 
