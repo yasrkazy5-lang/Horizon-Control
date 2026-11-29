@@ -480,7 +480,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
           <div class="ore-option"><input type="checkbox" id="ore-nether_gold_ore" value="nether_gold_ore"><img src="/assets/minecraft/rendered/nether_gold_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-nether_gold_ore">خام ذهب النذر</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
           <div class="ore-option"><input type="checkbox" id="ore-ancient_debris" value="ancient_debris"><img src="/assets/minecraft/rendered/ancient_debris.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-ancient_debris">الحطام القديم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
         </div>
-        <div class="automation-actions"><button class="automation-action" id="ore-auto-start" type="button">بدء التعدين التلقائي</button><button class="automation-action" id="ore-auto-stop" type="button" disabled>إيقاف التعدين</button><button class="automation-action" id="ore-inspect" type="button">اختبار البحث والإنفنتوري</button><button class="automation-action" id="ore-path-inspect" type="button">فحص طريق الخام (بدون تكسير)</button><button class="automation-action" id="ore-practical" type="button">اختبار عملي للاعب والتعدين</button><button class="automation-action diagnostic-copy" id="ore-practical-copy" type="button" hidden>نسخ تقرير الاختبار</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
+        <div class="automation-actions"><button class="automation-action" id="ore-auto-start" type="button">بدء التعدين التلقائي</button><button class="automation-action" id="ore-auto-stop" type="button" disabled>إيقاف التعدين</button><button class="automation-action" id="ore-inspect" type="button">اختبار البحث والإنفنتوري</button><button class="automation-action" id="ore-path-inspect" type="button">فحص طريق الخام (بدون تكسير)</button><button class="automation-action diagnostic-copy" id="ore-path-copy" type="button" hidden>نسخ تقرير فحص الطريق</button><button class="automation-action" id="ore-practical" type="button">اختبار عملي للاعب والتعدين</button><button class="automation-action diagnostic-copy" id="ore-practical-copy" type="button" hidden>نسخ تقرير الاختبار</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
         <div class="automation-progress"><span id="ore-progress"></span></div>
         <div class="automation-log" id="ore-log" role="status" aria-live="polite">جاهز للفحص. اختر خامًا واحدًا ثم اضغط اختبار البحث والإنفنتوري.</div>
       </section>
@@ -1080,6 +1080,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
     });
     const pathInspectButton=$('ore-path-inspect');
     let pathInspectReport='';
+    const pathInspectCopy=$('ore-path-copy');
+    pathInspectCopy?.addEventListener('click',async()=>{if(!pathInspectReport)return;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(pathInspectReport);else{const area=document.createElement('textarea');area.value=pathInspectReport;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();const ok=document.execCommand('copy');area.remove();if(!ok)throw new Error('copy failed');}pathInspectCopy.textContent='تم النسخ';setTimeout(()=>{pathInspectCopy.textContent='نسخ تقرير فحص الطريق';},1600);}catch(_){pathInspectCopy.textContent='انسخ التقرير يدويًا من السجل';}});
     pathInspectButton?.addEventListener('click',async()=>{
       const selected=[...document.querySelectorAll('#ore-grid input[type="checkbox"]:checked')];
       if(selected.length!==1){if($('ore-log'))$('ore-log').textContent='اختر خامًا واحدًا فقط لفحص الطريق.';return;}
@@ -1090,11 +1092,11 @@ const STUDIO_HTML = String.raw`<!doctype html>
         const result=await response.json();
         pathInspectReport=result.report||JSON.stringify(result,null,2);
         if($('ore-log'))$('ore-log').textContent=pathInspectReport;
-        practicalCopy.hidden=false;
+        pathInspectCopy.hidden=false;
       }catch(error){
         pathInspectReport='PATH INSPECTION ERROR\\n'+error.message;
         if($('ore-log'))$('ore-log').textContent=pathInspectReport;
-        practicalCopy.hidden=false;
+        pathInspectCopy.hidden=false;
       }finally{pathInspectButton.disabled=false;}
     });
     const practicalButton=$('ore-practical');
