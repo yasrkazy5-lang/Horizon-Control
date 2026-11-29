@@ -1608,7 +1608,7 @@ app.post('/api/automation/ores/path-inspect', async (req,res) => {
       const pos=target.pos.map(Number);
       if(!pos.every(Number.isFinite)) throw new Error('إحداثيات الخام غير صالحة.');
       const distance=Math.hypot(player[0]-pos[0],player[1]-pos[1],player[2]-pos[2]);
-      if(distance>6) return {player,target, distance, scanned:false, reason:'الخام أبعد من 6 بلوكات؛ لم يتم فحص مسار طويل.'};
+      if(distance>16) return {player,target, distance, scanned:false, reason:'الخام أبعد من 16 بلوطة؛ لم يتم فحص مسار طويل.'};
       const samples=[];
       const seen=new Set();
       for(const height of [0.35,1.25]){
@@ -1626,9 +1626,9 @@ app.post('/api/automation/ores/path-inspect', async (req,res) => {
           try{raw=await horizon.request('block '+p[0]+' '+p[1]+' '+p[2],7000);}
           catch(error){raw={inspection_error:error.message};}
           samples.push({pos:p,height_ray:height,raw});
-          if(samples.length>=24) break;
+          if(samples.length>=64) break;
         }
-        if(samples.length>=24) break;
+        if(samples.length>=64) break;
       }
       return {player,target,distance,scanned:true,samples};
     });
