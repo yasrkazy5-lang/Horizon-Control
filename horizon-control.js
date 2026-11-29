@@ -1613,20 +1613,39 @@ app.post('/api/automation/ores/practical-test', async (req,res) => {
       const [x,y,z]=coords;
       log('العثور على الخام',true,{ore:'minecraft:'+ore,pos:coords,distance:target.distance});
       if(!Number.isFinite(Number(target.distance)) || Number(target.distance)>8) throw new Error('الخام خارج حد الاختبار (8 بلوكات). لم يتم التحرك أو التكسير.');
-      await horizon.request('goto '+x+' '+y+' '+z+' --near 2.5',22000);
+      const distance3=(a,b)=>Math.hypot(Number(a[0])-Number(b[0]),Number(a[1])-Number(b[1]),Number(a[2])-Number(b[2]));
+      const startPosition=state.player && state.player.position;
+      if(!Array.isArray(startPosition)||startPosition.length!==3) throw new Error('تعذر قراءة موقع اللاعب قبل الحركة.');
+      const startDistance=distance3(startPosition,coords);
+      await horizon.request('goto '+x+' '+y+' '+z+' --near 1.0 --timeout 18',20000);
       const moved=await horizon.request('state',9000);
-      log('حركة اللاعب نحو الخام',true,{position:moved.player && moved.player.position,target:coords});
+      const endPosition=moved.player && moved.player.position;
+      if(!Array.isArray(endPosition)||endPosition.length!==3) throw new Error('Starling لم يرجع موقع اللاعب بعد محاولة الحركة.');
+      const endDistance=distance3(endPosition,coords);
+      if(startDistance>1.25 && endDistance>=startDistance-0.2) throw new Error('الحركة لم تُقرّب اللاعب من الخام. قبل: '+startDistance.toFixed(2)+'، بعد: '+endDistance.toFixed(2));
+      log('حركة اللاعب نحو الخام',true,{from:startPosition,to:endPosition,target:coords,distance_before:Number(startDistance.toFixed(3)),distance_after:Number(endDistance.toFixed(3)),actually_moved:distance3(startPosition,endPosition)>0.15});
       await horizon.request('look-at block '+x+' '+y+' '+z,9000);
       log('توجيه الكاميرا',true,{target:coords});
       const broken=await horizon.request('break '+x+' '+y+' '+z+' --timeout 8',11000);
+      if(!broken || broken.ok!==true || broken.block!=='minecraft:air') throw new Error('Starling لم يؤكد كسر الخام فعليًا.');
       log('تكسير خام واحد',true,broken);
-      const collected=await horizon.request('collect 6',12000);
-      log('جمع العناصر الساقطة',true,collected);
-      const after=await horizon.request('inventory',9000);
-      const allItems=new Set([...Object.keys(before.counts||{}),...Object.keys(after.counts||{})]), delta={};
-      for(const item of allItems){const change=Number((after.counts||{})[item]||0)-Number((before.counts||{})[item]||0);if(change)delta[item]=change;}
-      if(!Object.values(delta).some(change=>change>0)) throw new Error('لم تُسجّل زيادة في أي عنصر بعد التكسير والجمع؛ لا يمكن اعتبار اختبار الجمع ناجحًا.');
-      log('التحقق من الإنفنتوري',true,{item_deltas:delta});
+      let after=await horizon.request('inventory',9000);
+      const getDelta=(inv)=>{const all=new Set([...Object.keys(before.counts||{}),...Object.keys(inv.counts||{})]),out={};for(const item of all){const change=Number((inv.counts||{})[item]||0)-Number((before.counts||{})[item]||0);if(change)out[item]=change;}return out;};
+      let delta=getDelta(after);
+      if(!Object.values(delta).some(change=>change>0)){
+        const drops=Array.isArray(broken.on_ground)?broken.on_ground:[];
+        const matching=drops.filter(drop=>Array.isArray(drop.pos)&&drop.pos.length===3&&drop.item&&Object.keys(broken.drops||{}).includes(drop.item));
+        if(!matching.length) throw new Error('تم كسر الخام لكن Starling لم يرجع موقع العنصر الساقط؛ لا يمكن تنفيذ الجمع بأمان.');
+        for(const drop of matching.slice(0,3)){
+          const p=drop.pos.map(Number);
+          if(!p.every(Number.isFinite)) throw new Error('إحداثيات العنصر الساقط غير صالحة.');
+          await horizon.request('goto '+p[0]+' '+p[1]+' '+p[2]+' --near 0.8 --timeout 12',14000);
+        }
+        after=await horizon.request('inventory',9000);
+        delta=getDelta(after);
+      }
+      if(!Object.values(delta).some(change=>change>0)) throw new Error('اللاعب لم يلتقط العنصر بعد السير إلى موقعه؛ راجع المسافة والعوائق.');
+      log('جمع العناصر والتحقق من الإنفنتوري',true,{item_deltas:delta,dropped_items:broken.on_ground||[]});
       return {delta};
     });
     const passed=checks.filter(c=>c.ok).length;
