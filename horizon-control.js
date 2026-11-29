@@ -1149,7 +1149,7 @@ class HorizonControl {
   }
 
   request(command, timeoutMs = this.timeout) {
-    if (typeof command !== 'string' || !command.trim() || /[\\r\\n]/.test(command)) {
+    if (typeof command !== 'string' || !command.trim() || /[\r\n]/.test(command)) {
       return Promise.reject(new Error('أمر Starling غير صالح'));
     }
 
@@ -1350,7 +1350,7 @@ app.post('/api/control/action', async (req, res) => {
         return horizon.request('key ' + key + (holdMatch[1] === 'hold' ? ' down' : ' up'), 7000);
       }
       if (action === 'use-hold' || action === 'use-release') {
-        return horizon.request('key mouse2 ' + (action === 'use-hold' ? 'down' : 'up'), 7000);
+        return horizon.request('mouse right ' + (action === 'use-hold' ? 'down' : 'up'), 7000);
       }
       if (action === 'look-delta') {
         if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) throw new Error('زاوية الكاميرا غير صالحة');
@@ -1360,12 +1360,7 @@ app.post('/api/control/action', async (req, res) => {
         return horizon.request('turn ' + safeYaw + ' ' + safePitch + ' --over 0.04', 7000);
       }
       if (action === 'stop') {
-        const results = await Promise.allSettled(
-          ['w','a','s','d','ctrl','shift','mouse2'].map(key => horizon.request('key ' + key + ' up', 4000))
-        );
-        const failed = results.find(result => result.status === 'rejected');
-        if (failed) throw failed.reason;
-        return 'تم تحرير جميع أزرار الحركة';
+        return horizon.request('release', 4000);
       }
       const command = CONTROL_COMMANDS[action];
       if (!command) throw new Error('أمر تحكم غير معروف');
