@@ -480,7 +480,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
           <div class="ore-option"><input type="checkbox" id="ore-nether_gold_ore" value="nether_gold_ore"><img src="/assets/minecraft/rendered/nether_gold_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-nether_gold_ore">خام ذهب النذر</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
           <div class="ore-option"><input type="checkbox" id="ore-ancient_debris" value="ancient_debris"><img src="/assets/minecraft/rendered/ancient_debris.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-ancient_debris">الحطام القديم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
         </div>
-        <div class="automation-actions"><button class="automation-action" id="ore-auto-start" type="button">بدء التعدين التلقائي</button><button class="automation-action" id="ore-auto-stop" type="button" disabled>إيقاف التعدين</button><button class="automation-action" id="ore-inspect" type="button">اختبار البحث والإنفنتوري</button><button class="automation-action" id="ore-practical" type="button">اختبار عملي للاعب والتعدين</button><button class="automation-action diagnostic-copy" id="ore-practical-copy" type="button" hidden>نسخ تقرير الاختبار</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
+        <div class="automation-actions"><button class="automation-action" id="ore-auto-start" type="button">بدء التعدين التلقائي</button><button class="automation-action" id="ore-auto-stop" type="button" disabled>إيقاف التعدين</button><button class="automation-action" id="ore-inspect" type="button">اختبار البحث والإنفنتوري</button><button class="automation-action" id="ore-path-inspect" type="button">فحص طريق الخام (بدون تكسير)</button><button class="automation-action" id="ore-practical" type="button">اختبار عملي للاعب والتعدين</button><button class="automation-action diagnostic-copy" id="ore-practical-copy" type="button" hidden>نسخ تقرير الاختبار</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
         <div class="automation-progress"><span id="ore-progress"></span></div>
         <div class="automation-log" id="ore-log" role="status" aria-live="polite">جاهز للفحص. اختر خامًا واحدًا ثم اضغط اختبار البحث والإنفنتوري.</div>
       </section>
@@ -1078,6 +1078,25 @@ const STUDIO_HTML = String.raw`<!doctype html>
         setTimeout(()=>{diagnosticCopy.textContent='نسخ التقرير';},1800);
       }catch(error){diagnosticCopy.textContent='تعذر النسخ — حدّد التقرير وانسخه يدويًا';}
     });
+    const pathInspectButton=$('ore-path-inspect');
+    let pathInspectReport='';
+    pathInspectButton?.addEventListener('click',async()=>{
+      const selected=[...document.querySelectorAll('#ore-grid input[type="checkbox"]:checked')];
+      if(selected.length!==1){if($('ore-log'))$('ore-log').textContent='اختر خامًا واحدًا فقط لفحص الطريق.';return;}
+      pathInspectButton.disabled=true;pathInspectReport='';
+      if($('ore-log'))$('ore-log').textContent='يفحص البلوكات أمام الخام — لن يتم تكسير أي بلوك...';
+      try{
+        const response=await fetch('/api/automation/ores/path-inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ore:selected[0].value}),cache:'no-store'});
+        const result=await response.json();
+        pathInspectReport=result.report||JSON.stringify(result,null,2);
+        if($('ore-log'))$('ore-log').textContent=pathInspectReport;
+        practicalCopy.hidden=false;
+      }catch(error){
+        pathInspectReport='PATH INSPECTION ERROR\\n'+error.message;
+        if($('ore-log'))$('ore-log').textContent=pathInspectReport;
+        practicalCopy.hidden=false;
+      }finally{pathInspectButton.disabled=false;}
+    });
     const practicalButton=$('ore-practical');
     const practicalCopy=$('ore-practical-copy');
     let practicalReport='';
@@ -1573,6 +1592,51 @@ app.post('/api/automation/diagnostics', async (_req,res) => {
 });
 
 const INSPECTABLE_ORES = new Set(["coal_ore","deepslate_coal_ore","iron_ore","deepslate_iron_ore","copper_ore","deepslate_copper_ore","gold_ore","deepslate_gold_ore","redstone_ore","deepslate_redstone_ore","lapis_ore","deepslate_lapis_ore","diamond_ore","deepslate_diamond_ore","emerald_ore","deepslate_emerald_ore","nether_quartz_ore","nether_gold_ore","ancient_debris"]);
+app.post('/api/automation/ores/path-inspect', async (req,res) => {
+  const ore=String(req.body && req.body.ore || '');
+  if(!INSPECTABLE_ORES.has(ore)) return res.status(400).json({ok:false,error:'نوع الخام غير مسموح'});
+  try {
+    const result=await runControl(async()=>{
+      const state=await horizon.request('state',9000);
+      const player=state.player && state.player.position;
+      if(!Array.isArray(player)||player.length!==3||!player.every(v=>Number.isFinite(Number(v)))) throw new Error('موقع اللاعب غير متاح.');
+      const found=await horizon.request('find-block minecraft:'+ore+' 32',12000);
+      const target=found && Array.isArray(found.nearest) ? found.nearest[0] : null;
+      if(!target||!Array.isArray(target.pos)||target.pos.length!==3) throw new Error('لم يتم العثور على خام محمّل.');
+      const pos=target.pos.map(Number);
+      if(!pos.every(Number.isFinite)) throw new Error('إحداثيات الخام غير صالحة.');
+      const distance=Math.hypot(player[0]-pos[0],player[1]-pos[1],player[2]-pos[2]);
+      if(distance>6) return {player,target, distance, scanned:false, reason:'الخام أبعد من 6 بلوكات؛ لم يتم فحص مسار طويل.'};
+      const samples=[];
+      const seen=new Set();
+      for(const height of [0.35,1.25]){
+        const start=[Number(player[0]),Number(player[1])+height,Number(player[2])];
+        const end=[pos[0]+0.5,pos[1]+0.5,pos[2]+0.5];
+        const steps=Math.max(2,Math.ceil(distance*2));
+        for(let i=1;i<steps;i++){
+          const t=i/steps;
+          const p=[0,1,2].map(k=>Math.floor(start[k]+(end[k]-start[k])*t));
+          const key=p.join(',');
+          if(seen.has(key)) continue;
+          seen.add(key);
+          if(p[0]===pos[0]&&p[1]===pos[1]&&p[2]===pos[2]) continue;
+          let raw;
+          try{raw=await horizon.request('block '+p[0]+' '+p[1]+' '+p[2],7000);}
+          catch(error){raw={inspection_error:error.message};}
+          samples.push({pos:p,height_ray:height,raw});
+          if(samples.length>=24) break;
+        }
+        if(samples.length>=24) break;
+      }
+      return {player,target,distance,scanned:true,samples};
+    });
+    const report=['HORIZON CONTROL — ORE PATH INSPECTION','Ore: minecraft:'+ore,'Generated: '+new Date().toISOString(),'Mining: DISABLED','Result:',JSON.stringify(result,null,2),'Safety: read-only block inspection; no movement, placement, or breaking.'].join('\\n');
+    res.json({ok:true,report,...result});
+  }catch(error){
+    res.status(503).json({ok:false,error:error.message,report:'PATH INSPECTION FAILED\\n'+error.message+'\\nNo block was broken.'});
+  }
+});
+
 app.post('/api/automation/ores/inspect', async (req,res) => {
   const ore=String(req.body && req.body.ore || '');
   if(!INSPECTABLE_ORES.has(ore)) return res.status(400).json({ok:false,error:'نوع الخام غير مسموح'});
