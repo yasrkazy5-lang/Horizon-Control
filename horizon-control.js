@@ -1612,17 +1612,19 @@ app.post('/api/automation/ores/practical-test', async (req,res) => {
       if(!coords.every(Number.isFinite)) throw new Error('إحداثيات الخام غير صالحة.');
       const [x,y,z]=coords;
       log('العثور على الخام',true,{ore:'minecraft:'+ore,pos:coords,distance:target.distance});
-      if(!Number.isFinite(Number(target.distance)) || Number(target.distance)>8) throw new Error('الخام خارج حد الاختبار (8 بلوكات). لم يتم التحرك أو التكسير.');
+      const MAX_ORE_TRAVEL_DISTANCE=32;
+      if(!Number.isFinite(Number(target.distance)) || Number(target.distance)>MAX_ORE_TRAVEL_DISTANCE) throw new Error('الخام خارج مدى البحث الآمن ('+MAX_ORE_TRAVEL_DISTANCE+' بلوك). لم يتم التحرك أو التكسير.');
       const distance3=(a,b)=>Math.hypot(Number(a[0])-Number(b[0]),Number(a[1])-Number(b[1]),Number(a[2])-Number(b[2]));
       const startPosition=state.player && state.player.position;
       if(!Array.isArray(startPosition)||startPosition.length!==3) throw new Error('تعذر قراءة موقع اللاعب قبل الحركة.');
       const startDistance=distance3(startPosition,coords);
-      await horizon.request('goto '+x+' '+y+' '+z+' --near 1.0 --timeout 18',20000);
+      await horizon.request('goto '+x+' '+y+' '+z+' --near 1.0 --timeout 45',50000);
       const moved=await horizon.request('state',9000);
       const endPosition=moved.player && moved.player.position;
       if(!Array.isArray(endPosition)||endPosition.length!==3) throw new Error('Starling لم يرجع موقع اللاعب بعد محاولة الحركة.');
       const endDistance=distance3(endPosition,coords);
       if(startDistance>1.25 && endDistance>=startDistance-0.2) throw new Error('الحركة لم تُقرّب اللاعب من الخام. قبل: '+startDistance.toFixed(2)+'، بعد: '+endDistance.toFixed(2));
+      if(endDistance>4.5) throw new Error('وصل أمر الحركة لكن اللاعب ما زال بعيدًا عن مدى تكسير الخام. المسافة الحالية: '+endDistance.toFixed(2)+' بلوك؛ أوقفت التعدين بدل محاولة كسر من بعيد.');
       log('حركة اللاعب نحو الخام',true,{from:startPosition,to:endPosition,target:coords,distance_before:Number(startDistance.toFixed(3)),distance_after:Number(endDistance.toFixed(3)),actually_moved:distance3(startPosition,endPosition)>0.15});
       await horizon.request('look-at block '+x+' '+y+' '+z,9000);
       log('توجيه الكاميرا',true,{target:coords});
@@ -1652,7 +1654,7 @@ app.post('/api/automation/ores/practical-test', async (req,res) => {
     const report=['HORIZON CONTROL — PRACTICAL ORE TEST','Generated: '+new Date().toISOString(),'Ore: minecraft:'+ore,'Overall: PASS','Steps: '+passed+'/'+checks.length,'',
       ...checks.flatMap((c,i)=>[(i+1)+'. '+c.name+' — PASS','Response: '+JSON.stringify(c.data),'']),
       'Inventory changes: '+JSON.stringify(result.delta),
-      'Safety: خام واحد فقط؛ حد الحركة 8 بلوكات؛ لا توجد حلقة تعدين متكررة.'
+      'Safety: خام واحد فقط؛ أقصى مسافة انتقال 32 بلوك ضمن الكتل المحمّلة؛ مهلة الحركة 45 ثانية؛ لا توجد حلقة تعدين متكررة.'
     ].join('\\n');
     res.json({ok:true,report,checks,elapsed_ms:Date.now()-started});
   } catch(error) {
