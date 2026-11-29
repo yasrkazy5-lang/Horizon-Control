@@ -357,7 +357,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <div class="connection"><span class="dot" id="connection-dot"></span><span id="connection-label">جارٍ الاتصال بـ Starling...</span></div>
       </header>
       <section class="control-panel" id="control-panel" hidden aria-label="التحكم في اللاعب">
-        <div class="control-intro"><strong>التحكم في اللاعب</strong><span>كل ضغطة حركة تشغّل اللاعب لمدة ثانيتين</span></div>
+        <div class="control-intro"><strong>التحكم في اللاعب</strong><span>كل ضغطة تحرّك اللاعب حركة قصيرة</span></div>
         <div class="control-layout">
           <div class="control-card">
             <div class="control-heading">الحركة</div>
@@ -747,8 +747,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
           if (!response.ok || !result.ok) throw new Error(result.error || 'تعذر تنفيذ الأمر');
           if (controlFeedback) {
             const labels = {
-              forward:'الحركة للأمام لمدة ثانيتين', back:'الحركة للخلف لمدة ثانيتين',
-              left:'الحركة لليسار لمدة ثانيتين', right:'الحركة لليمين لمدة ثانيتين',
+              forward:'تحريك اللاعب للأمام', back:'تحريك اللاعب للخلف',
+              left:'تحريك اللاعب لليسار', right:'تحريك اللاعب لليمين',
               'look-left':'لف الكاميرا لليسار', 'look-right':'لف الكاميرا لليمين',
               'look-up':'النظر لأعلى', 'look-down':'النظر لأسفل', jump:'قفز', stop:'إيقاف الحركة'
             };
@@ -1028,11 +1028,10 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
 });
 
 const CONTROL_ACTIONS = Object.freeze({
-  forward: 'move forward',
-  back: 'move back',
-  /* Starling's left/right strafe mapping is inverted on this setup; swap it here. */
-  left: 'move right',
-  right: 'move left',
+  forward: 'move forward 0.35',
+  back: 'move back 0.35',
+  left: 'move left 0.35',
+  right: 'move right 0.35',
   'look-left': 'turn -15 0 --over 0.2',
   'look-right': 'turn 15 0 --over 0.2',
   'look-up': 'turn 0 -15 --over 0.2',
