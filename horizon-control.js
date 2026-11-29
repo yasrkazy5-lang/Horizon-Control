@@ -355,6 +355,23 @@ const STUDIO_HTML = String.raw`<!doctype html>
       .slot-grid { gap:3px; }
     }
 
+  
+    .automation-panel{max-width:1100px;padding:20px;border:2px solid rgba(255,255,255,.9);border-radius:13px;background:rgba(247,250,251,.58)}
+    .automation-intro{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+    .automation-note{font-size:12px;color:var(--muted);line-height:1.7}
+    .ore-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-height:52vh;overflow:auto;padding:2px}
+    .ore-option{display:flex;align-items:center;gap:9px;min-width:0;padding:10px;border:1px solid #bdcbd0;border-radius:9px;background:#ffffff80}
+    .ore-option img{width:42px;height:42px;object-fit:contain;image-rendering:pixelated;flex:0 0 42px}
+    .ore-option label{font-size:12px;font-weight:650;flex:1;min-width:0}
+    .ore-option input[type=number]{width:58px;min-width:0;padding:6px;border:1px solid #aab9be;border-radius:6px;background:#f7fafb;color:#263740}
+    .automation-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
+    .automation-action{min-height:44px;padding:0 16px;border:2px solid #819198;border-radius:8px;background:linear-gradient(#f5f8f9,#cbd7db);color:#263740;font:700 13px system-ui}
+    .automation-action:disabled{opacity:.55}
+    .automation-log{margin-top:14px;padding:12px;border:1px solid #c5d1d5;border-radius:8px;background:#edf3f5;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;direction:ltr;text-align:left}
+    .automation-progress{height:9px;margin-top:12px;border-radius:8px;background:#cbd7db;overflow:hidden}
+    .automation-progress>span{display:block;height:100%;width:0;background:#57936b;transition:width .2s}
+    @media(max-width:700px){.ore-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-height:58vh}.automation-panel{padding:14px}.ore-option{padding:8px;gap:6px}.ore-option img{width:34px;height:34px;flex-basis:34px}.ore-option label{font-size:11px}}
+
   </style>
 </head>
 <body>
@@ -365,7 +382,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
       </div>
       <button class="nav active" data-view="info" data-title="معلومات Starling" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/compass.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">معلومات Starling</span></button>
       <button class="nav" data-view="control" data-title="التحكم" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">التحكم</span></button>
-      <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/repeater.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الأوتوماتيكيات</span><span class="nav-status">قادمون</span></button>
+      <button class="nav" data-view="automation" data-title="الأوتوماتيكيات" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/repeater.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الأوتوماتيكيات</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/crafting_table.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">البناء</span><span class="nav-status">قادمون</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/iron_sword.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">القتال</span><span class="nav-status">قادمون</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone_torch.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الإعدادات</span><span class="nav-status">قادمون</span></button>
@@ -425,6 +442,35 @@ const STUDIO_HTML = String.raw`<!doctype html>
           </div>
         </div>
         <div class="control-feedback" id="control-feedback" role="status" aria-live="polite">جاهز للتحكم — اضغط مطولًا على اتجاه للحركة المستمرة</div>
+      </section>
+      <section class="automation-panel" id="automation-panel" hidden aria-label="الأوتوماتيكيات">
+        <div class="automation-intro"><strong>جامع الخامات التلقائي</strong><span class="automation-note">مرحلة الفحص: قراءة الإنفنتوري والبحث عن الخام فقط — بدون تكسير أو تحريك.</span></div>
+        <div class="automation-note">حدد الخامات واكتب الكمية المطلوبة. الكمية محفوظة كإعداد مبدئي للمرحلة التالية؛ الاختبار الحالي يفحص خامًا واحدًا في كل مرة.</div>
+        <div class="automation-note" style="margin:12px 0 8px">الخامات المتاحة</div>
+        <div class="ore-grid" id="ore-grid">
+          <div class="ore-option"><input type="checkbox" id="ore-coal_ore" value="coal_ore"><img src="/assets/minecraft/rendered/coal_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-coal_ore">خام الفحم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-deepslate_coal_ore" value="deepslate_coal_ore"><img src="/assets/minecraft/rendered/deepslate_coal_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-deepslate_coal_ore">فحم الأردواز</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-iron_ore" value="iron_ore"><img src="/assets/minecraft/rendered/iron_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-iron_ore">خام الحديد</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-deepslate_iron_ore" value="deepslate_iron_ore"><img src="/assets/minecraft/rendered/deepslate_iron_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-deepslate_iron_ore">حديد الأردواز</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-copper_ore" value="copper_ore"><img src="/assets/minecraft/rendered/copper_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-copper_ore">خام النحاس</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-deepslate_copper_ore" value="deepslate_copper_ore"><img src="/assets/minecraft/rendered/deepslate_copper_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-deepslate_copper_ore">نحاس الأردواز</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-gold_ore" value="gold_ore"><img src="/assets/minecraft/rendered/gold_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-gold_ore">خام الذهب</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-deepslate_gold_ore" value="deepslate_gold_ore"><img src="/assets/minecraft/rendered/deepslate_gold_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-deepslate_gold_ore">ذهب الأردواز</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-redstone_ore" value="redstone_ore"><img src="/assets/minecraft/rendered/redstone_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-redstone_ore">خام الريدستون</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-deepslate_redstone_ore" value="deepslate_redstone_ore"><img src="/assets/minecraft/rendered/deepslate_redstone_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-deepslate_redstone_ore">ريدستون الأردواز</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-lapis_ore" value="lapis_ore"><img src="/assets/minecraft/rendered/lapis_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-lapis_ore">خام اللازورد</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-deepslate_lapis_ore" value="deepslate_lapis_ore"><img src="/assets/minecraft/rendered/deepslate_lapis_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-deepslate_lapis_ore">لازورد الأردواز</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-diamond_ore" value="diamond_ore"><img src="/assets/minecraft/rendered/diamond_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-diamond_ore">خام الألماس</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-deepslate_diamond_ore" value="deepslate_diamond_ore"><img src="/assets/minecraft/rendered/deepslate_diamond_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-deepslate_diamond_ore">ألماس الأردواز</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-emerald_ore" value="emerald_ore"><img src="/assets/minecraft/rendered/emerald_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-emerald_ore">خام الزمرد</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-deepslate_emerald_ore" value="deepslate_emerald_ore"><img src="/assets/minecraft/rendered/deepslate_emerald_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-deepslate_emerald_ore">زمرد الأردواز</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-nether_quartz_ore" value="nether_quartz_ore"><img src="/assets/minecraft/rendered/nether_quartz_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-nether_quartz_ore">خام الكوارتز</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-nether_gold_ore" value="nether_gold_ore"><img src="/assets/minecraft/rendered/nether_gold_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-nether_gold_ore">خام ذهب النذر</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+          <div class="ore-option"><input type="checkbox" id="ore-ancient_debris" value="ancient_debris"><img src="/assets/minecraft/rendered/ancient_debris.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-ancient_debris">الحطام القديم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
+        </div>
+        <div class="automation-actions"><button class="automation-action" id="ore-inspect" type="button">اختبار البحث والإنفنتوري</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
+        <div class="automation-progress"><span id="ore-progress"></span></div>
+        <div class="automation-log" id="ore-log" role="status" aria-live="polite">جاهز للفحص. اختر خامًا واحدًا ثم اضغط اختبار البحث والإنفنتوري.</div>
       </section>
       <section class="player-showcase" aria-label="هوية اللاعب">
         <div class="player-showcase-info"><img class="player-showcase-face" id="my-player-face" alt="وجه سكن اللاعب" loading="lazy" decoding="async"><div><div class="player-showcase-name" id="my-player-name">بانتظار اسم اللاعب</div><div class="player-showcase-caption">سكن اللاعب المتصل</div></div></div>
@@ -509,9 +555,12 @@ const STUDIO_HTML = String.raw`<!doctype html>
         const titleNode = document.querySelector('.page-title');
         if (titleNode) titleNode.textContent = title;
         const controlView = button.dataset.view === 'control';
-        document.querySelectorAll('.player-showcase,.info-grid,.extra-info,.inventory-panel,.main > .footer').forEach(node => { node.hidden = controlView; });
+        const automationView = button.dataset.view === 'automation';
+        document.querySelectorAll('.player-showcase,.info-grid,.extra-info,.inventory-panel,.main > .footer').forEach(node => { node.hidden = controlView || automationView; });
         const controlPanel = document.getElementById('control-panel');
+        const automationPanel = document.getElementById('automation-panel');
         if (controlPanel) controlPanel.hidden = !controlView;
+        if (automationPanel) automationPanel.hidden = !automationView;
         setMenuOpen(false);
       });
     });
@@ -983,6 +1032,27 @@ const STUDIO_HTML = String.raw`<!doctype html>
         catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل التحكم: ' + error.message; }
       });
     });
+    const oreLog = $('ore-log');
+    const oreInspect = $('ore-inspect');
+    $('ore-clear')?.addEventListener('click',()=>{
+      document.querySelectorAll('#ore-grid input[type="checkbox"]').forEach(input=>input.checked=false);
+      if(oreLog)oreLog.textContent='تم إلغاء تحديد الخامات.';
+    });
+    oreInspect?.addEventListener('click',async()=>{
+      const selected=[...document.querySelectorAll('#ore-grid input[type="checkbox"]:checked')];
+      if(selected.length!==1){if(oreLog)oreLog.textContent='اختر خامًا واحدًا فقط للاختبار حتى نتحقق من صيغة رد Starling.';return;}
+      const ore=selected[0].value;
+      oreInspect.disabled=true;
+      if(oreLog)oreLog.textContent='جارٍ طلب inventory ثم البحث عن '+ore+'...';
+      try{
+        const response=await fetch('/api/automation/ores/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ore})});
+        const result=await response.json();
+        if(!response.ok||!result.ok)throw new Error(result.error||'فشل الاختبار');
+        if(oreLog)oreLog.textContent='نتيجة الفحص — '+ore+'\n\nInventory raw:\n'+JSON.stringify(result.inventory,null,2)+'\n\nFind-block raw:\n'+JSON.stringify(result.findBlock,null,2)+'\n\nملاحظة: لم يتم تكسير أي بلوك.';
+        const progress=$('ore-progress');if(progress)progress.style.width='100%';
+      }catch(error){if(oreLog)oreLog.textContent='فشل الفحص: '+error.message+'\nلم يتم تنفيذ أي أمر تكسير.';}
+      finally{oreInspect.disabled=false;}
+    });
     let polling = false;
     async function refreshStarling() {
       if (polling) return;
@@ -1369,6 +1439,22 @@ app.post('/api/control/action', async (req, res) => {
     res.json({ok:true,action,data});
   } catch(error) {
     res.status(503).json({ok:false,error:error.message});
+  }
+});
+
+const INSPECTABLE_ORES = new Set(["coal_ore","deepslate_coal_ore","iron_ore","deepslate_iron_ore","copper_ore","deepslate_copper_ore","gold_ore","deepslate_gold_ore","redstone_ore","deepslate_redstone_ore","lapis_ore","deepslate_lapis_ore","diamond_ore","deepslate_diamond_ore","emerald_ore","deepslate_emerald_ore","nether_quartz_ore","nether_gold_ore","ancient_debris"]);
+app.post('/api/automation/ores/inspect', async (req,res) => {
+  const ore=String(req.body && req.body.ore || '');
+  if(!INSPECTABLE_ORES.has(ore)) return res.status(400).json({ok:false,error:'نوع الخام غير مسموح'});
+  try {
+    const result=await runControl(async()=>{
+      const inventory=await horizon.request('inventory',9000);
+      const findBlock=await horizon.request('find-block minecraft:'+ore+' 32',12000);
+      return {inventory,findBlock};
+    });
+    res.json({ok:true,ore,...result,checked_at:new Date().toISOString(),mining:false});
+  } catch(error) {
+    res.status(503).json({ok:false,error:error.message,mining:false});
   }
 });
 
