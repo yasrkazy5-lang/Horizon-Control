@@ -254,7 +254,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
     .look-pad [data-action="look-down"]{grid-column:2;grid-row:3}
     .control-hint{text-align:center;margin-top:14px}
     .control-feedback{margin-top:18px;padding:12px;border:1px solid #c5d1d5;border-radius:8px;background:#edf3f5;font-size:13px}
-    @media(max-width:700px){.control-panel{padding:15px}.control-layout{grid-template-columns:1fr}.control-card{padding:14px}.control-btn{min-height:62px}}
+    .control-tools{margin-top:18px}.control-tool-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.tool-btn{min-height:58px;font-size:20px}.toggle-btn.is-active,.hotbar-select.is-active{background:linear-gradient(#d9f0df,#a9d2b4);border-color:#4d9861;color:#173d24}.hotbar-control-heading{margin-top:18px}.control-hotbar{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:7px}.hotbar-select{min-width:0;min-height:42px;border:2px solid #819198;border-radius:7px;background:linear-gradient(#f5f8f9,#cbd7db);color:#263740;font:800 16px system-ui;box-shadow:inset 2px 2px #fff,0 2px 0 #87979d;cursor:pointer}.move-btn{touch-action:none}
+    @media(max-width:700px){.control-panel{padding:15px}.control-layout{grid-template-columns:1fr}.control-card{padding:14px}.control-btn{min-height:62px}.control-tool-row{grid-template-columns:repeat(2,minmax(0,1fr))}.control-hotbar{gap:5px}.hotbar-select{min-height:38px}}
     .player-showcase{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:12px 0 16px;padding:12px 16px;border:1.5px solid rgba(255,255,255,.88);border-radius:12px;background:rgba(247,250,251,.45);min-height:112px}.player-showcase-info{display:flex;align-items:center;gap:12px;min-width:0}.player-showcase-face{width:64px;height:64px;object-fit:cover;image-rendering:pixelated;border:1px solid #aab9be;border-radius:8px;background:#d2dfe3}.player-showcase-name{font-size:15px;font-weight:750;overflow-wrap:anywhere}.player-showcase-caption{margin-top:4px;color:var(--muted);font-size:11px}.player-showcase-body{width:76px;height:104px;object-fit:contain;object-position:center bottom;flex:0 0 auto}.player-showcase-fallback{color:var(--muted);font-size:11px;max-width:92px;text-align:center}.player-row-avatar-wrap{width:42px;height:42px;flex:0 0 42px}@media(max-width:390px){.player-showcase{padding:10px 12px}.player-showcase-face{width:54px;height:54px}.player-showcase-body{width:66px;height:92px}}
     .extra-info { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
     .extra-card { min-width:0; padding:16px 18px; border:1.5px solid rgba(255,255,255,.88); border-radius:12px; background:rgba(247,250,251,.42); }
@@ -382,7 +383,20 @@ const STUDIO_HTML = String.raw`<!doctype html>
             <div class="control-hint">كل ضغطة تلف الكاميرا 15 درجة</div>
           </div>
         </div>
-        <div class="control-feedback" id="control-feedback" role="status" aria-live="polite">جاهز للتحكم — تأكد أن اللاعب داخل العالم</div>
+        <div class="control-card control-tools">
+          <div class="control-heading">أدوات اللاعب</div>
+          <div class="control-tool-row">
+            <button class="control-btn tool-btn" data-action="attack" type="button">⚔️<small>هجوم</small></button>
+            <button class="control-btn tool-btn" data-action="use" type="button">✋<small>استخدام</small></button>
+            <button class="control-btn tool-btn toggle-btn" data-toggle="sprint" data-action="sprint-on" type="button">🏃<small>جري: متوقف</small></button>
+            <button class="control-btn tool-btn toggle-btn" data-toggle="sneak" data-action="sneak-on" type="button"> crouch <small>تخفي: متوقف</small></button>
+          </div>
+          <div class="control-heading hotbar-control-heading">اختيار خانة الشريط السريع</div>
+          <div class="control-hotbar" role="group" aria-label="اختيار خانة من الشريط السريع">
+            <button class="hotbar-select" data-action="slot-1" type="button">1</button><button class="hotbar-select" data-action="slot-2" type="button">2</button><button class="hotbar-select" data-action="slot-3" type="button">3</button><button class="hotbar-select" data-action="slot-4" type="button">4</button><button class="hotbar-select" data-action="slot-5" type="button">5</button><button class="hotbar-select" data-action="slot-6" type="button">6</button><button class="hotbar-select" data-action="slot-7" type="button">7</button><button class="hotbar-select" data-action="slot-8" type="button">8</button><button class="hotbar-select" data-action="slot-9" type="button">9</button>
+          </div>
+        </div>
+        <div class="control-feedback" id="control-feedback" role="status" aria-live="polite">جاهز للتحكم — اضغط مطولًا على اتجاه للحركة المستمرة</div>
       </section>
       <section class="player-showcase" aria-label="هوية اللاعب">
         <div class="player-showcase-info"><img class="player-showcase-face" id="my-player-face" alt="وجه سكن اللاعب" loading="lazy" decoding="async"><div><div class="player-showcase-name" id="my-player-name">بانتظار اسم اللاعب</div><div class="player-showcase-caption">سكن اللاعب المتصل</div></div></div>
@@ -728,39 +742,75 @@ const STUDIO_HTML = String.raw`<!doctype html>
         : 'تعذر جلب inventory من Starling؛ الخانات غير مؤكدة.');
     };
     const controlFeedback = $('control-feedback');
-    let controlBusy = false;
-    document.querySelectorAll('.control-btn[data-action]').forEach(button => {
-      button.addEventListener('click', async () => {
-        const isStop = button.dataset.action === 'stop';
-        if (controlBusy && !isStop) return;
-        if (!isStop) controlBusy = true;
-        const buttons = Array.from(document.querySelectorAll('.control-btn[data-action]'));
-        buttons.forEach(item => item.disabled = controlBusy && item.dataset.action !== 'stop');
-        if (controlFeedback) controlFeedback.textContent = isStop ? 'جارٍ إيقاف الحركة...' : 'جارٍ تنفيذ الأمر...';
+    const controlLabels = {
+      'look-left':'لف الكاميرا لليسار','look-right':'لف الكاميرا لليمين',
+      'look-up':'النظر لأعلى','look-down':'النظر لأسفل',jump:'قفز',stop:'إيقاف الحركة',
+      attack:'هجوم على الهدف أمامك',use:'استخدام العنصر المحدد',
+      'sprint-on':'تشغيل الجري','sprint-off':'إيقاف الجري',
+      'sneak-on':'تشغيل التخفي','sneak-off':'إيقاف التخفي'
+    };
+    async function sendControl(action, quiet=false) {
+      const response = await fetch('/api/control/action', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action})
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || 'تعذر تنفيذ الأمر');
+      if (!quiet && controlFeedback) controlFeedback.textContent = 'تم إرسال: ' + (controlLabels[action] || action.replace('slot-','اختيار الخانة '));
+      return result;
+    }
+    const moveButtons = document.querySelectorAll('.move-btn[data-action]');
+    moveButtons.forEach(button => {
+      let pointerHeld = false;
+      const direction = button.dataset.action;
+      button.addEventListener('pointerdown', async event => {
+        event.preventDefault();
+        if (pointerHeld) return;
+        pointerHeld = true;
+        button.setPointerCapture?.(event.pointerId);
         try {
-          const response = await fetch('/api/control/action', {
-            method: 'POST',
-            headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({action: button.dataset.action})
-          });
-          const result = await response.json();
-          if (!response.ok || !result.ok) throw new Error(result.error || 'تعذر تنفيذ الأمر');
-          if (controlFeedback) {
-            const labels = {
-              forward:'تحريك اللاعب للأمام', back:'تحريك اللاعب للخلف',
-              left:'تحريك اللاعب لليسار', right:'تحريك اللاعب لليمين',
-              'look-left':'لف الكاميرا لليسار', 'look-right':'لف الكاميرا لليمين',
-              'look-up':'النظر لأعلى', 'look-down':'النظر لأسفل', jump:'قفز', stop:'إيقاف الحركة'
-            };
-            const detail = result.data == null ? '' : ' — رد Starling: ' + (typeof result.data === 'string' ? result.data : JSON.stringify(result.data));
-            controlFeedback.textContent = 'تم إرسال: ' + labels[button.dataset.action] + detail;
-          }
-        } catch (error) {
-          if (controlFeedback) controlFeedback.textContent = 'فشل التحكم: ' + error.message;
-        } finally {
-          if (!isStop) controlBusy = false;
-          buttons.forEach(item => item.disabled = controlBusy && item.dataset.action !== 'stop');
+          await sendControl('hold-' + direction, true);
+          if (controlFeedback) controlFeedback.textContent = 'الحركة مستمرة — ارفع إصبعك للتوقف';
+        } catch(error) {
+          pointerHeld = false;
+          if (controlFeedback) controlFeedback.textContent = 'فشل الحركة: ' + error.message;
         }
+      });
+      const release = async () => {
+        if (!pointerHeld) return;
+        pointerHeld = false;
+        try { await sendControl('release-' + direction, true); }
+        catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل إيقاف الاتجاه: ' + error.message; }
+      };
+      button.addEventListener('pointerup', release);
+      button.addEventListener('pointercancel', release);
+      button.addEventListener('lostpointercapture', release);
+      button.addEventListener('contextmenu', event => event.preventDefault());
+    });
+    document.querySelectorAll('.control-btn[data-action]:not(.move-btn),.hotbar-select[data-action]').forEach(button => {
+      button.addEventListener('click', async () => {
+        const action = button.dataset.action;
+        if (action === 'stop') {
+          try { await sendControl('stop'); }
+          catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل الإيقاف: ' + error.message; }
+          document.querySelectorAll('.move-btn').forEach(item => item.dataset.pointerHeld = 'false');
+          return;
+        }
+        const toggle = button.dataset.toggle;
+        if (toggle) {
+          const active = button.classList.contains('is-active');
+          const nextAction = toggle + (active ? '-off' : '-on');
+          try {
+            await sendControl(nextAction);
+            button.classList.toggle('is-active', !active);
+            const label = toggle === 'sprint' ? 'جري' : 'تخفي';
+            button.querySelector('small').textContent = label + ': ' + (!active ? 'يعمل' : 'متوقف');
+            button.dataset.action = nextAction;
+          } catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل التبديل: ' + error.message; }
+          return;
+        }
+        try { await sendControl(action); }
+        catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل التحكم: ' + error.message; }
       });
     });
     let polling = false;
@@ -1028,41 +1078,45 @@ app.get('/assets/minecraft/:kind/:name.png', (req, res) => {
     .on('error', () => { if (!res.headersSent) res.status(502).json({error:'Texture source connection failed',asset:cacheKey}); });
 });
 
-const CONTROL_ACTIONS = Object.freeze({
-  forward: 'w',
-  back: 's',
-  left: 'a',
-  right: 'd',
-  'look-left': 'turn -15 0 --over 0.2',
-  'look-right': 'turn 15 0 --over 0.2',
-  'look-up': 'turn 0 -15 --over 0.2',
-  'look-down': 'turn 0 15 --over 0.2',
-  jump: 'jump',
-  stop: 'release'
+const CONTROL_KEYS = Object.freeze({forward:'w',back:'s',left:'a',right:'d'});
+const CONTROL_COMMANDS = Object.freeze({
+  'look-left':'turn -15 0 --over 0.2','look-right':'turn 15 0 --over 0.2',
+  'look-up':'turn 0 -15 --over 0.2','look-down':'turn 0 15 --over 0.2',
+  jump:'jump',attack:'attack',use:'use-item',
+  'sprint-on':'key ctrl down','sprint-off':'key ctrl up',
+  'sneak-on':'key shift down','sneak-off':'key shift up',
+  ...Object.fromEntries(Array.from({length:9},(_,i)=>['slot-'+(i+1),'select '+(i+1)]))
 });
-let controlActionBusy = false;
-const controlDelay = ms => new Promise(resolve => setTimeout(resolve, ms));
+let controlQueue = Promise.resolve();
+const runControl = task => {
+  const next = controlQueue.then(task,task);
+  controlQueue = next.catch(()=>{});
+  return next;
+};
 app.post('/api/control/action', async (req, res) => {
   const action = req.body && req.body.action;
-  const command = CONTROL_ACTIONS[action];
-  if (!command) return res.status(400).json({ ok: false, error: 'أمر تحكم غير معروف' });
-  if (controlActionBusy && action !== 'stop') return res.status(409).json({ ok: false, error: 'انتظر انتهاء الحركة الحالية' });
-  if (action !== 'stop') controlActionBusy = true;
+  const holdMatch = /^(hold|release)-(forward|back|left|right)$/.exec(action || '');
   try {
-    let data;
-    if (['forward','back','left','right'].includes(action)) {
-      await horizon.request('key ' + command + ' down', 7000);
-      await controlDelay(700);
-      data = await horizon.request('key ' + command + ' up', 7000);
-    } else {
-      data = await horizon.request(command, 7000);
-    }
-    res.json({ ok: true, action, data });
-  } catch (error) {
-    try { if (['forward','back','left','right'].includes(action)) await horizon.request('release', 3000); } catch (_) {}
-    res.status(503).json({ ok: false, error: error.message });
-  } finally {
-    if (action !== 'stop') controlActionBusy = false;
+    const data = await runControl(async () => {
+      if (holdMatch) {
+        const key = CONTROL_KEYS[holdMatch[2]];
+        return horizon.request('key ' + key + (holdMatch[1] === 'hold' ? ' down' : ' up'), 7000);
+      }
+      if (action === 'stop') {
+        const results = await Promise.allSettled(
+          ['w','a','s','d','ctrl','shift'].map(key => horizon.request('key ' + key + ' up', 4000))
+        );
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed) throw failed.reason;
+        return 'تم تحرير جميع أزرار الحركة';
+      }
+      const command = CONTROL_COMMANDS[action];
+      if (!command) throw new Error('أمر تحكم غير معروف');
+      return horizon.request(command, 7000);
+    });
+    res.json({ok:true,action,data});
+  } catch(error) {
+    res.status(503).json({ok:false,error:error.message});
   }
 });
 
