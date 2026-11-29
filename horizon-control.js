@@ -1021,6 +1021,12 @@ class HorizonControl {
       process.env.HORIZON_CONFIG ||
       '/storage/emulated/0/Starling/horizon-control.json';
     this.timeout = Math.max(1000, Number(options.timeout) || 8000);
+    this.socket = null;
+    this.connecting = null;
+    this.connectReject = null;
+    this.authenticated = false;
+    this.connectionConfig = null;
+    this.pending = [];
   }
 
   readConfig() {
@@ -1034,8 +1040,116 @@ class HorizonControl {
     return { host: config.host || '127.0.0.1', port, token };
   }
 
+  _dropConnection(socket, error) {
+    if (this.socket !== socket) return;
+    this.socket = null;
+    this.authenticated = false;
+    this.connectionConfig = null;
+    const pending = this.pending.splice(0);
+    for (const item of pending) {
+      clearTimeout(item.timer);
+      item.reject(error);
+    }
+    if (this.connecting) {
+      const reject = this.connectReject;
+      this.connecting = null;
+      this.connectReject = null;
+      if (reject) reject(error);
+    }
+    socket.destroy();
+  }
+
+  _ensureConnection(config, timeoutMs) {
+    if (this.socket && this.authenticated &&
+        this.connectionConfig &&
+        this.connectionConfig.host === config.host &&
+        this.connectionConfig.port === config.port &&
+        this.connectionConfig.token === config.token) {
+      return Promise.resolve();
+    }
+    if (this.connecting) return this.connecting;
+    if (this.socket) this._dropConnection(this.socket, new Error('إعدادات اتصال Starling تغيرت'));
+
+    this.connectionConfig = config;
+    this.connecting = new Promise((resolve, reject) => {
+      const socket = net.createConnection({ host: config.host, port: config.port });
+      this.socket = socket;
+      let buffer = '';
+      let phase = 0;
+      let settled = false;
+      socket.setNoDelay(true);
+
+      const fail = error => {
+        if (settled && this.socket !== socket) return;
+        settled = true;
+        this._dropConnection(socket, error);
+        if (this.connecting) {
+          this.connecting = null;
+          this.connectReject = null;
+          reject(error);
+        }
+      };
+
+      this.connectReject = reject;
+      socket.setTimeout(Math.max(1000, Number(timeoutMs) || this.timeout),
+        () => fail(new Error('انتهت مهلة الاتصال بـ Starling')));
+
+      socket.once('connect', () => {
+        socket.write('auth ' + config.token + '\n');
+      });
+      socket.once('error', error => {
+        fail(new Error('تعذر الاتصال بـ Starling: ' + error.message));
+      });
+      socket.once('close', () => {
+        if (this.socket === socket) {
+          fail(new Error('انقطع اتصال Starling'));
+        }
+      });
+      socket.on('data', chunk => {
+        buffer += chunk.toString('utf8');
+        let newline;
+        while ((newline = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          if (!line) continue;
+          let data;
+          try {
+            data = JSON.parse(line);
+          } catch (_) {
+            fail(new Error('رد غير مفهوم من Starling'));
+            return;
+          }
+
+          if (phase++ === 0) {
+            if (!data || data.ok !== true) {
+              fail(new Error('Starling رفض المصادقة'));
+              return;
+            }
+            settled = true;
+            this.authenticated = true;
+            socket.setTimeout(0);
+            this.connecting = null;
+            this.connectReject = null;
+            resolve();
+            continue;
+          }
+
+          const item = this.pending.shift();
+          if (!item) continue;
+          clearTimeout(item.timer);
+          if (data && (data.ok === false || data.error)) {
+            item.reject(new Error(data.error || data.message || 'فشل طلب Starling'));
+          } else {
+            item.resolve(data);
+          }
+        }
+      });
+    });
+    return this.connecting;
+  }
+
   request(command, timeoutMs = this.timeout) {
-    if (typeof command !== 'string' || !command.trim() || /[\r\n]/.test(command)) {
+    if (typeof command !== 'string' || !command.trim() || /[\\r\\n]/.test(command)) {
       return Promise.reject(new Error('أمر Starling غير صالح'));
     }
 
@@ -1046,63 +1160,24 @@ class HorizonControl {
       return Promise.reject(error);
     }
 
-    return new Promise((resolve, reject) => {
-      const socket = net.createConnection({ host: config.host, port: config.port });
-      let buffer = '';
-      let phase = 0;
-      let settled = false;
-
-      const finish = (error, value) => {
-        if (settled) return;
-        settled = true;
-        socket.setTimeout(0);
-        socket.destroy();
-        if (error) reject(error);
-        else resolve(value);
+    return this._ensureConnection(config, timeoutMs).then(() => new Promise((resolve, reject) => {
+      const socket = this.socket;
+      if (!socket || !this.authenticated) {
+        reject(new Error('اتصال Starling غير جاهز، أعد المحاولة'));
+        return;
+      }
+      const item = {
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          this._dropConnection(socket, new Error('انتهت مهلة انتظار Starling'));
+        }, Math.max(1000, Number(timeoutMs) || this.timeout))
       };
-
-      socket.setTimeout(Math.max(1000, Number(timeoutMs) || this.timeout), () => {
-        finish(new Error('انتهت مهلة انتظار Starling'));
+      this.pending.push(item);
+      socket.write(command.trim() + '\n', error => {
+        if (error) this._dropConnection(socket, new Error('فشل إرسال الأمر إلى Starling: ' + error.message));
       });
-      socket.once('error', error => {
-        finish(new Error('تعذر الاتصال بـ Starling: ' + error.message));
-      });
-      socket.once('connect', () => {
-        socket.write('auth ' + config.token + '\n' + command.trim() + '\n');
-      });
-      socket.on('data', chunk => {
-        buffer += chunk.toString('utf8');
-        let newline;
-        while ((newline = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, newline).trim();
-          buffer = buffer.slice(newline + 1);
-          if (!line) continue;
-
-          let data;
-          try {
-            data = JSON.parse(line);
-          } catch (_) {
-            finish(new Error('رد غير مفهوم من Starling'));
-            return;
-          }
-
-          if (phase++ === 0) {
-            if (!data || data.ok !== true) {
-              finish(new Error('Starling رفض المصادقة'));
-              return;
-            }
-            continue;
-          }
-
-          if (data && data.ok === false) {
-            finish(new Error(data.error || data.message || 'فشل طلب Starling'));
-            return;
-          }
-          finish(null, data);
-          return;
-        }
-      });
-    });
+    }));
   }
 
   status() {
