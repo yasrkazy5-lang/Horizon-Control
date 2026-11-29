@@ -243,6 +243,13 @@ const STUDIO_HTML = String.raw`<!doctype html>
     .joystick-direction.north{top:8px;left:calc(50% - 8px)}.joystick-direction.east{right:8px;top:calc(50% - 11px)}.joystick-direction.south{bottom:8px;left:calc(50% - 8px)}.joystick-direction.west{left:8px;top:calc(50% - 11px)}
      .joystick-knob{position:absolute;left:50%;top:50%;width:58px;height:58px;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 35% 25%,#fff,#c7d5da 60%,#82979f);border:3px solid #6e838b;box-shadow:inset 0 4px 6px #fff,0 5px 0 #647981,0 8px 13px #152a3544;color:#40545c;font-size:29px;pointer-events:none;transition:box-shadow .08s}
     .joystick-base.is-active .joystick-knob{box-shadow:inset 0 3px 6px #ffffff99,0 2px 0 #647981,0 4px 8px #152a3544}
+    .camera-joystick-base{width:136px;height:136px}
+    .camera-joystick-base .joystick-knob{width:54px;height:54px}
+    .camera-joystick-wrap{gap:10px}
+    .camera-reset{width:54px;height:42px;min-height:42px}
+    .control-btn[data-action="use"].is-active{transform:translateY(2px);filter:brightness(.88);box-shadow:inset 0 3px 7px #0003}
+    .control-btn[data-action="use"]{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+
     .joystick-stop{width:58px;height:46px;min-height:46px}
     .control-btn{min-height:68px;border:2px solid #819198;border-radius:14px;background:linear-gradient(145deg,#f5f8f9,#bdcbd0);color:#263740;font:800 22px system-ui;box-shadow:inset 2px 2px #fff,inset -2px -2px rgba(0,0,0,.14),0 4px 0 #87979d;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:contain}
     .control-btn small{display:block;font-size:11px;font-weight:700;margin-top:3px;pointer-events:none}
@@ -392,15 +399,16 @@ const STUDIO_HTML = String.raw`<!doctype html>
             <button class="control-btn jump-btn" data-action="jump" type="button">⤒ قفز</button>
           </div>
           <div class="control-card">
-            <div class="control-heading">لف الكاميرا والنظر</div>
-            <div class="look-pad" aria-label="أزرار توجيه الكاميرا">
-              <button class="control-btn look-btn" data-action="look-up" type="button">▲<small>فوق</small></button>
-              <button class="control-btn look-btn" data-action="look-left" type="button">◀<small>لف شمال</small></button>
-              <span class="look-center">15°</span>
-              <button class="control-btn look-btn" data-action="look-right" type="button">▶<small>لف يمين</small></button>
-              <button class="control-btn look-btn" data-action="look-down" type="button">▼<small>تحت</small></button>
+            <div class="control-heading">Joystick الكاميرا</div>
+            <div class="joystick-wrap camera-joystick-wrap" aria-label="عصا تدوير الكاميرا">
+              <div class="joystick-base camera-joystick-base" id="camera-joystick" role="application" aria-label="اسحب العصا لتدوير الكاميرا يمين ويسار وفوق وتحت">
+                <span class="joystick-direction north">▲</span><span class="joystick-direction east">▶</span>
+                <span class="joystick-direction south">▼</span><span class="joystick-direction west">◀</span>
+                <div class="joystick-knob" id="camera-joystick-knob"><span>✥</span></div>
+              </div>
+              <button class="control-btn stop-btn camera-reset" id="camera-reset" type="button">◎<small>تثبيت</small></button>
             </div>
-            <div class="control-hint">كل ضغطة تلف الكاميرا 15 درجة</div>
+            <div class="control-hint">حرّك العصا لتدوير زاوية الرؤية فقط، من غير تحريك اللاعب</div>
           </div>
         </div>
         <div class="control-card control-tools">
@@ -769,10 +777,10 @@ const STUDIO_HTML = String.raw`<!doctype html>
       'sprint-on':'تشغيل الجري','sprint-off':'إيقاف الجري',
       'sneak-on':'تشغيل التخفي','sneak-off':'إيقاف التخفي'
     };
-    async function sendControl(action, quiet=false) {
+    async function sendControl(action, quiet=false, extra={}) {
       const response = await fetch('/api/control/action', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action})
+        body:JSON.stringify({action,...extra})
       });
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || 'تعذر تنفيذ الأمر');
@@ -853,7 +861,101 @@ const STUDIO_HTML = String.raw`<!doctype html>
       joystick.addEventListener('pointercancel', releaseJoystick);
       joystick.addEventListener('lostpointercapture', releaseJoystick);
     }
-    document.querySelectorAll('.control-btn[data-action]:not(.move-btn),.hotbar-select[data-action]').forEach(button => {
+    const useButton = document.querySelector('.control-btn[data-action="use"]');
+    if (useButton) {
+      let usePointer = null;
+      const releaseUse = async () => {
+        if (usePointer === null) return;
+        usePointer = null;
+        useButton.classList.remove('is-active');
+        try { await sendControl('use-release', true); }
+        catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل إيقاف الاستخدام: ' + error.message; }
+      };
+      useButton.addEventListener('contextmenu', event => event.preventDefault());
+      useButton.addEventListener('selectstart', event => event.preventDefault());
+      useButton.addEventListener('pointerdown', async event => {
+        event.preventDefault();
+        if (usePointer !== null) return;
+        usePointer = event.pointerId;
+        try { useButton.setPointerCapture(event.pointerId); } catch (_) {}
+        useButton.classList.add('is-active');
+        try { await sendControl('use-hold', true); }
+        catch(error) {
+          if (controlFeedback) controlFeedback.textContent = 'فشل بدء الاستخدام المستمر: ' + error.message;
+          await releaseUse();
+        }
+      });
+      useButton.addEventListener('pointerup', event => {
+        if (event.pointerId === usePointer) { event.preventDefault(); releaseUse(); }
+      });
+      useButton.addEventListener('pointercancel', releaseUse);
+      useButton.addEventListener('lostpointercapture', releaseUse);
+    }
+
+    const cameraJoystick = $('camera-joystick');
+    const cameraKnob = $('camera-joystick-knob');
+    if (cameraJoystick && cameraKnob) {
+      let cameraPointer = null;
+      let lastX = 0, lastY = 0, pendingYaw = 0, pendingPitch = 0;
+      let cameraFlush = null, cameraQueue = Promise.resolve();
+      const queueCamera = (yaw,pitch) => {
+        cameraQueue = cameraQueue.then(() => sendControl('look-delta', true, {yaw,pitch}), () => sendControl('look-delta', true, {yaw,pitch}))
+          .catch(error => { if (controlFeedback) controlFeedback.textContent = 'تعذر تدوير الكاميرا: ' + error.message; });
+      };
+      const flushCamera = () => {
+        if (!pendingYaw && !pendingPitch) return;
+        const yaw = Math.max(-18,Math.min(18,pendingYaw));
+        const pitch = Math.max(-18,Math.min(18,pendingPitch));
+        pendingYaw -= yaw; pendingPitch -= pitch;
+        queueCamera(Math.round(yaw*100)/100,Math.round(pitch*100)/100);
+      };
+      const stopCameraFlush = () => {
+        if (cameraFlush !== null) { clearInterval(cameraFlush); cameraFlush = null; }
+        flushCamera();
+      };
+      const moveCameraKnob = (x,y) => {
+        const rect = cameraJoystick.getBoundingClientRect();
+        const dx = x-(rect.left+rect.width/2), dy = y-(rect.top+rect.height/2);
+        const radius = rect.width*.31, distance = Math.hypot(dx,dy);
+        const scale = distance>radius ? radius/distance : 1;
+        cameraKnob.style.left = (50+(dx*scale/rect.width)*100)+'%';
+        cameraKnob.style.top = (50+(dy*scale/rect.height)*100)+'%';
+      };
+      const releaseCamera = () => {
+        if (cameraPointer === null) return;
+        cameraPointer = null;
+        cameraJoystick.classList.remove('is-active');
+        cameraKnob.style.left='50%'; cameraKnob.style.top='50%';
+        stopCameraFlush();
+      };
+      cameraJoystick.addEventListener('contextmenu',event=>event.preventDefault());
+      cameraJoystick.addEventListener('selectstart',event=>event.preventDefault());
+      cameraJoystick.addEventListener('pointerdown',event=>{
+        event.preventDefault();
+        if(cameraPointer!==null)return;
+        cameraPointer=event.pointerId; lastX=event.clientX; lastY=event.clientY;
+        try{cameraJoystick.setPointerCapture(event.pointerId);}catch(_){}
+        cameraJoystick.classList.add('is-active'); moveCameraKnob(lastX,lastY);
+        cameraFlush=setInterval(flushCamera,70);
+      });
+      cameraJoystick.addEventListener('pointermove',event=>{
+        if(event.pointerId!==cameraPointer)return;
+        event.preventDefault();
+        const dx=event.clientX-lastX,dy=event.clientY-lastY;
+        lastX=event.clientX;lastY=event.clientY;
+        pendingYaw+=dx*.32; pendingPitch+=dy*.32;
+        moveCameraKnob(event.clientX,event.clientY);
+      });
+      cameraJoystick.addEventListener('pointerup',event=>{if(event.pointerId===cameraPointer){event.preventDefault();releaseCamera();}});
+      cameraJoystick.addEventListener('pointercancel',releaseCamera);
+      cameraJoystick.addEventListener('lostpointercapture',releaseCamera);
+    }
+    const cameraReset = $('camera-reset');
+    if (cameraReset) cameraReset.addEventListener('click', () => {
+      if (cameraKnob) { cameraKnob.style.left='50%'; cameraKnob.style.top='50%'; }
+    });
+
+    document.querySelectorAll('.control-btn[data-action]:not(.move-btn):not([data-action="use"]),.hotbar-select[data-action]').forEach(button => {
       button.addEventListener('click', async () => {
         const action = button.dataset.action;
         if (action === 'stop') {
@@ -1162,15 +1264,27 @@ const runControl = task => {
 app.post('/api/control/action', async (req, res) => {
   const action = req.body && req.body.action;
   const holdMatch = /^(hold|release)-(forward|back|left|right)$/.exec(action || '');
+  const yaw = Number(req.body && req.body.yaw);
+  const pitch = Number(req.body && req.body.pitch);
   try {
     const data = await runControl(async () => {
       if (holdMatch) {
         const key = CONTROL_KEYS[holdMatch[2]];
         return horizon.request('key ' + key + (holdMatch[1] === 'hold' ? ' down' : ' up'), 7000);
       }
+      if (action === 'use-hold' || action === 'use-release') {
+        return horizon.request('key mouse2 ' + (action === 'use-hold' ? 'down' : 'up'), 7000);
+      }
+      if (action === 'look-delta') {
+        if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) throw new Error('زاوية الكاميرا غير صالحة');
+        const safeYaw = Math.max(-18, Math.min(18, yaw));
+        const safePitch = Math.max(-18, Math.min(18, pitch));
+        if (Math.abs(safeYaw) < 0.01 && Math.abs(safePitch) < 0.01) return 'لا يوجد تغيير';
+        return horizon.request('turn ' + safeYaw + ' ' + safePitch + ' --over 0.08', 7000);
+      }
       if (action === 'stop') {
         const results = await Promise.allSettled(
-          ['w','a','s','d','ctrl','shift'].map(key => horizon.request('key ' + key + ' up', 4000))
+          ['w','a','s','d','ctrl','shift','mouse2'].map(key => horizon.request('key ' + key + ' up', 4000))
         );
         const failed = results.find(result => result.status === 'rejected');
         if (failed) throw failed.reason;
