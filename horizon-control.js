@@ -1575,7 +1575,7 @@ const oreJob={running:false,cancel:false,lines:[],completed:0,total:0,started_at
 const oreJobLog=line=>{oreJob.lines.push(new Date().toLocaleTimeString('en-GB')+'  '+line);if(oreJob.lines.length>160)oreJob.lines.shift();};
 
 const safetyGuardian={
-  enabled:true,running:false,intervening:false,dangerActive:false,connected:false,
+  enabled:true,running:false,intervening:false,dangerActive:false,connected:false,nextAttemptAt:0,
   phase:'starting',detail:'الحماية تعمل تلقائيًا وتنتظر Starling',lastCheckAt:null,lastActionAt:null,
   lastError:null,lastHealth:null,lastHurt:0,lastMessage:'',lastMessageAt:0,interventionSeq:0,
   lines:[],lastThreat:null
@@ -1723,6 +1723,7 @@ const guardBestBlock=async()=>{
 };
 const guardBestFood=async(health,food)=>{
   const inv=await guardInventory();
+  if(food!=null&&food>=20){for(const name of ['enchanted_golden_apple','golden_apple'])if(guardItemCount(inv,name)>0&&await guardEnsureHotbar(name))return name;return '';}
   const order=health!=null&&health<=8
     ?['enchanted_golden_apple','golden_apple','cooked_beef','golden_carrot','cooked_porkchop','cooked_mutton','cooked_chicken','cooked_salmon','bread','baked_potato','pumpkin_pie','apple','carrot','potato','melon_slice','dried_kelp','rotten_flesh']
     :['cooked_beef','golden_carrot','cooked_porkchop','cooked_mutton','cooked_chicken','cooked_salmon','bread','baked_potato','pumpkin_pie','apple','carrot','potato','melon_slice','dried_kelp','rotten_flesh'];
@@ -1993,8 +1994,8 @@ const guardEvaluate=async(state,entities,hazards)=>{
   return {kind:'safe',threat:null,mobs,creeper,nearest,v};
 };
 const guardRunAction=async(state,decision,hazards)=>{
-  if(state&&state.busy)await guardStopCurrent(state);
   safetyGuardian.intervening=true;
+  if(state&&state.busy)await guardStopCurrent(state);
   safetyGuardian.interventionSeq++;
   safetyGuardian.lastActionAt=new Date().toISOString();
   let safe=false;
@@ -2054,11 +2055,22 @@ const guardTick=async()=>{
       return {safe:false,error:error.message};
     }
     safetyGuardian.connected=true;safetyGuardian.lastError=null;
-    const v=guardVitals(state);
-    if(!v.pos||state.screen!=='playing'){
-      safetyGuardian.phase='monitoring';safetyGuardian.detail=state.screen==='playing'?'في انتظار ظهور اللاعب':'مراقبة فقط — '+String(state.screen||'لا توجد لعبة مفتوحة');
-      safetyGuardian.dangerActive=false;
-      return {safe:true,screen:state.screen};
+    let v=guardVitals(state);
+    if(!v.pos){
+      safetyGuardian.phase='monitoring';safetyGuardian.detail='في انتظار ظهور اللاعب داخل العالم.';
+      safetyGuardian.dangerActive=false;return {safe:true,screen:state.screen};
+    }
+    if(state.screen!=='playing'){
+      const closeThreat=entities.some(e=>(e.type.includes('creeper')&&guardDistance(v.pos,e.pos)<=6)||
+        (['zombie','skeleton','spider','husk','drowned','pillager','witch'].some(n=>e.type.includes(n))&&guardDistance(v.pos,e.pos)<=3.5));
+      const urgent=(v.hp!=null&&v.hp<=8)||closeThreat;
+      if(urgent&&['inventory','container','station'].includes(String(state.screen||''))){
+        try{await horizon.request('close',5000);state=await guardState();v=guardVitals(state);}catch(_){}
+      }
+      if(state.screen!=='playing'){
+        safetyGuardian.phase='monitoring';safetyGuardian.detail='مراقبة فقط — الشاشة الحالية '+String(state.screen||'غير معروفة');
+        safetyGuardian.dangerActive=false;return {safe:true,screen:state.screen};
+      }
     }
     let hazards=[];
     try{hazards=await guardReadHazards(v.pos);}catch(_){}
@@ -2072,7 +2084,13 @@ const guardTick=async()=>{
     safetyGuardian.detail='استجابة تلقائية: '+decision.kind;
     const key=decision.kind+':'+(decision.threat&&decision.threat.id||'local');
     safetyGuardian.lastThreat=key;
+    if(Date.now()<safetyGuardian.nextAttemptAt){
+      safetyGuardian.dangerActive=true;safetyGuardian.phase='defending';
+      safetyGuardian.detail='الخطر ما زال تحت المراقبة؛ إعادة محاولة الاستجابة بعد مهلة قصيرة.';
+      return {safe:false,decision:decision.kind,cooldown:true};
+    }
     const done=await guardRunAction(state,decision,hazards);
+    safetyGuardian.nextAttemptAt=done?0:Date.now()+2400;
     if(done){
       safetyGuardian.dangerActive=false;safetyGuardian.phase='active';
       safetyGuardian.detail='تم التعامل مع الخطر؛ المراقبة مستمرة.';
@@ -2667,8 +2685,37 @@ for(const candidate of candidates.slice(0,12)){
     rejectedTargets.add(candidate.pos.join(','));
     continue;
   }
-  if(!await aimAtVisibleOre(candidate.pos,endPosition,pick,inv)){
-    oreJobLog('تم رفض الهدف '+candidate.pos.join(',')+' لأن وجه الخام غير ظاهر أو أن حاجبه غير آمن؛ تجربة هدف آخر.');
+  let aimOk=await aimAtVisibleOre(candidate.pos,endPosition,pick,inv);
+  if(!aimOk&&!oreJob.cancel&&!safetyGuardian.intervening&&!safetyGuardian.dangerActive){
+    const stanceYs=endPosition[1]>candidate.pos[1]+0.35
+      ?[candidate.pos[1]+1,candidate.pos[1]]
+      :[candidate.pos[1],candidate.pos[1]+1];
+    const alternate=[];
+    for(const standY of stanceYs){
+      alternate.push(
+        [candidate.pos[0]+1,standY,candidate.pos[2]],
+        [candidate.pos[0]-1,standY,candidate.pos[2]],
+        [candidate.pos[0],standY,candidate.pos[2]+1],
+        [candidate.pos[0],standY,candidate.pos[2]-1]
+      );
+    }
+    alternate.sort((a,b)=>dist(endPosition,a)-dist(endPosition,b));
+    for(const stand of alternate.slice(0,4)){
+      if(oreJob.cancel||safetyGuardian.intervening||safetyGuardian.dangerActive)break;
+      try{
+        if(!await autoSafetyCheck())break;
+        oreJobLog('تغيير زاوية الوصول إلى الخام عبر موضع قدم '+stand.join(',')+'.');
+        await horizon.request('goto '+(stand[0]+0.5)+' '+stand[1]+' '+(stand[2]+0.5)+' --near 0.35 --sprint --timeout 14',17000);
+        await refreshOreDistance();
+        if(endDistance<=4.5)aimOk=await aimAtVisibleOre(candidate.pos,endPosition,pick,inv);
+        if(aimOk)break;
+      }catch(standError){
+        oreJobLog('زاوية الوصول البديلة لم تنجح: '+standError.message);
+      }
+    }
+  }
+  if(!aimOk){
+    oreJobLog('تم رفض الهدف '+candidate.pos.join(',')+' بعد تجربة زوايا الوقوف العادية والعلوية؛ تجربة هدف آخر.');
     rejectedTargets.add(candidate.pos.join(','));
     continue;
   }
