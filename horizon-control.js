@@ -1875,7 +1875,8 @@ const safetyHandleLava=async(next,upper,y,dx,dz)=>{
             if(pick&&(!lo.includes('obsidian')||pick.includes('diamond')||pick.includes('netherite'))){try{await horizon.request('look-at block '+next.join(' '),6000);await horizon.request('break '+next.join(' ')+' --timeout 12',14000);}catch(_){}}
           }
           lo=await readTunnelBlock(next);hi=await readTunnelBlock(upper);
-          if((lo==='minecraft:air'||lo==='air'||lo.includes('water'))&&(hi==='minecraft:air'||hi==='air'||hi.includes('water'))){oreJobLog('الماء أزال اللافا من المسار المفحوص؛ تم التحقق من مساحة القدم والرأس.');return true;}
+          if((lo==='minecraft:air'||lo==='air')&&(hi==='minecraft:air'||hi==='air')){oreJobLog('الماء أزال اللافا وأصبحت خانتا القدم والرأس فارغتين؛ تم التحقق قبل استكمال النفق.');return true;}
+          if(lo.includes('water')||hi.includes('water'))oreJobLog('اللافا اختفت لكن الماء ما زال يشغل ممر الحركة؛ لن يدخل اللاعب الماء وسيحاول المسار الجانبي.');
         }
       }catch(error){oreJobLog('الماء لم ينتج طريقًا مؤكدًا: '+error.message);}
     }
