@@ -1593,8 +1593,8 @@ const safetyState=async()=>{const v=await horizon.request('state',8000);return v
 const safetyVitals=s=>{
   const p=(s&&s.player)||s||{},raw=p.position||p.pos||(s&&(s.position||s.pos));
   const pos=Array.isArray(raw)?raw.slice(0,3).map(Number):raw&&typeof raw==='object'?[Number(raw.x),Number(raw.y),Number(raw.z)]:null;
-  const hp=Number(p.health??p.hp),food=Number(p.food??p.food_level);
-  return {p,pos:pos&&pos.length===3&&pos.every(Number.isFinite)?pos:null,hp:Number.isFinite(hp)?hp:null,food:Number.isFinite(food)?food:null};
+  const hp=Number(p.health??p.hp),food=Number(p.food??p.food_level),hurt=Number(p.hurt_time??p.hurtTime??0);
+  return {p,pos:pos&&pos.length===3&&pos.every(Number.isFinite)?pos:null,hp:Number.isFinite(hp)?hp:null,food:Number.isFinite(food)?food:null,hurt:Number.isFinite(hurt)?hurt:0};
 };
 const safetyLists=inv=>{
   const h=inv&&(inv.hotbar||inv.quickbar||inv.hot_bar);
@@ -1620,12 +1620,25 @@ const safetySelect=async name=>{
   if(h){const slot=h.slot>=0&&h.slot<=8?h.slot+1:h.slot;await horizon.request('select '+Math.max(1,Math.min(9,slot)),7000);return true;}
   const m=d.main.find(x=>safetyItem(x.v)===name);
   if(m){
-    let from=m.slot;if(d.main27&&from>=0&&from<=26)from+=9;if(from<9||from>35)from=m.i+9;
+    let from=m.slot;
+    if(d.main27&&from>=0&&from<=26)from+=9;
+    if(from<9||from>35)from=m.i+9;
     if(from>=9&&from<=35){
-      const s=await safetyState(),selected=Number(s.selected||(s.player&&s.player.selected)||1),to=35+(selected>=1&&selected<=9?Math.floor(selected):1);
-      let picked=false,done=false;
-      try{await horizon.request('open-inventory',7000);await horizon.request('click-slot '+from,7000);picked=true;await horizon.request('click-slot '+to,7000);done=true;await horizon.request('key e tap',5000);}
-      catch(_){if(picked&&!done){try{await horizon.request('click-slot '+from,5000);}catch(_){}}try{await horizon.request('key e tap',4000);}catch(_){}}
+      const selected=Number(inv.selected||1),preferred=selected>=1&&selected<=9?Math.floor(selected)-1:0;
+      const empty=d.hot.find(x=>!safetyItem(x.v));
+      const dest=empty?empty.slot:preferred;
+      const destItem=d.hot.find(x=>x.slot===dest),occupied=Boolean(destItem&&safetyItem(destItem.v));
+      let opened=false,picked=false;
+      try{
+        await horizon.request('open-inventory',7000);opened=true;
+        await horizon.request('click-slot '+from,7000);picked=true;
+        await horizon.request('click-slot '+dest,7000);
+        if(occupied)await horizon.request('click-slot '+from,7000);
+        await horizon.request('key e tap',5000);opened=false;
+      }catch(_){
+        if(opened){if(picked){try{await horizon.request('click-slot '+from,5000);}catch(_){}}try{await horizon.request('key e tap',4000);}catch(_){}}
+        return false;
+      }
       inv=await safetyInv();d=safetyLists(inv);h=d.hot.find(x=>safetyItem(x.v)===name);
       if(h){const slot=h.slot>=0&&h.slot<=8?h.slot+1:h.slot;await horizon.request('select '+slot,7000);return true;}
     }
@@ -1685,6 +1698,14 @@ const safetyPlace=async(pos,item)=>{
   const before=await readTunnelBlock(pos);if(before!=='minecraft:air'&&before!=='air')return false;
   try{await horizon.request('place '+pos.join(' ')+' --item minecraft:'+item,9000);}catch(_){return false;}
   await safetyWait(160);const after=await readTunnelBlock(pos);return after==='minecraft:'+item||after===item;
+};
+const safetyTrySealLava=async(pos,item)=>{
+  const before=await readTunnelBlock(pos);
+  if(!before.includes('lava'))return false;
+  try{await horizon.request('place '+pos.join(' ')+' --item minecraft:'+item,9000);}catch(_){return false;}
+  await safetyWait(220);
+  const after=await readTunnelBlock(pos);
+  return after==='minecraft:'+item||after===item;
 };
 const safetyBarrier=async(state,threat)=>{
   const v=safetyVitals(state),p=v.pos;if(!p)return false;
@@ -1753,15 +1774,17 @@ const safetyMelee=async(mob)=>{
   try{await horizon.request('look-at entity '+mob.id+' --over 0.2',6000);}catch(_){}
   if(shield)await safetyRaise();
   try{await horizon.request('move forward 0.35',4000);}catch(_){}
-  await safetyRelease();
   for(let i=0;i<6&&!oreJob.cancel;i++){
+    if(shield)await safetyRaise();
     try{await horizon.request('jump',3000);}catch(_){}
     try{await horizon.request('attack '+mob.id,6500);}catch(_){}
     await safetyWait(170);let rows=[];try{rows=await safetyEntities();}catch(_){}
-    if(!rows.some(e=>e.id===mob.id)){oreJobLog('تم إسقاط '+mob.type+'؛ اختفى من الرصد.');return true;}
-    const st=await safetyState(),hp=safetyVitals(st).hp;if(hp!=null&&hp<=8)return false;
-    if(shield){await safetyRaise();await safetyWait(250);await safetyRelease();}
+    if(!rows.some(e=>e.id===mob.id)){await safetyRelease();oreJobLog('تم إسقاط '+mob.type+'؛ اختفى من الرصد.');return true;}
+    const st=await safetyState(),hp=safetyVitals(st).hp;
+    if(hp!=null&&hp<=8){await safetyRelease();return false;}
+    if(shield){await safetyRaise();await safetyWait(250);}
   }
+  await safetyRelease();
   oreJobLog('المخلوق لا يزال قريبًا؛ تأجيل التعدين وإعادة الدفاع.');return false;
 };
 const safetyLowHealth=async(state,threat)=>{
@@ -1785,7 +1808,7 @@ const autoSafetyCheck=async()=>{
   const creepers=rows.filter(e=>e.type.includes('creeper')).sort((a,b)=>safetyDist(p,a.pos)-safetyDist(p,b.pos));
   const names=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','witch','blaze','guardian','magma_cube','slime','ravager','hoglin','zoglin'];
   const mobs=rows.filter(e=>names.some(n=>e.type.includes(n))).sort((a,b)=>safetyDist(p,a.pos)-safetyDist(p,b.pos));
-  const hurt=safetyLastHp!=null&&v.hp!=null&&safetyLastHp-v.hp>=2;if(v.hp!=null)safetyLastHp=v.hp;
+  const hurt=(safetyLastHp!=null&&v.hp!=null&&safetyLastHp-v.hp>=1.5)||v.hurt>0;if(v.hp!=null)safetyLastHp=v.hp;
   if(v.hp!=null&&(v.hp<=8||hurt))return await safetyLowHealth(state,creepers[0]||mobs[0]||null);
   if(creepers.length&&safetyDist(p,creepers[0].pos)<=9)return await safetyCreeper(creepers[0],state);
   const ranged=mobs.find(e=>['skeleton','stray','bogged','pillager'].some(n=>e.type.includes(n)));
@@ -1807,7 +1830,10 @@ const safetyOpenSide=async(x,z,y,dx,dz)=>{
     if(!ok)continue;
     try{await horizon.request('goto '+(low[0]+0.5)+' '+y+' '+(low[2]+0.5)+' --near 0.35 --timeout 10',13000);}catch(_){continue;}
     const p=safetyVitals(await safetyState()).pos;if(!p||dist(p,[x+0.5,y,z+0.5])<0.45)continue;
-    tunnelVisited.add(low.join(','));oreJobLog('تم فتح ممر جانبي حول اللافا؛ متابعة التعدين بمحاذاتها.');return true;
+    try{await horizon.request('turn '+(side*90)+' 0 --over 0.2',5000);}catch(_){continue;}
+    const turned=await safetyState(),yaw=Number((turned.player&&turned.player.yaw)??turned.yaw);
+    if(!Number.isFinite(yaw))continue;
+    tunnelVisited.add(low.join(','));oreJobLog('تم فتح ممر جانبي حول اللافا وتوجيه النفق إليه؛ متابعة التعدين بمحاذاتها.');return true;
   }
   return false;
 };
@@ -1820,10 +1846,10 @@ const safetyHandleLava=async(next,upper,y,dx,dz)=>{
   const lower=ids[0]&&ids[0].includes('lava'),upperLava=ids[1]&&ids[1].includes('lava');
   if(lower&&!upperLava){
     const block=await safetyBlock();
-    if(block&&await safetyPlace(next,block).catch(()=>false)){
+    if(block&&await safetyTrySealLava(next,block).catch(()=>false)){
       const head=await readTunnelBlock(upper),roof=await readTunnelBlock([upper[0],y+2,upper[2]]),floor=await readTunnelBlock([next[0],y-1,next[2]]);
       if((head==='minecraft:air'||head==='air')&&(roof==='minecraft:air'||roof==='air')&&supportBlocks.has(floor.replace(/^minecraft:/,''))){
-        try{await horizon.request('goto '+(next[0]+0.5)+' '+(y+1)+' '+(next[2]+0.5)+' --near 0.35 --timeout 9',12000);const p=safetyVitals(await safetyState()).pos;if(p&&p[1]>=y+0.65){oreJobLog('تم سد مجرى اللافا ببلوك '+block+' والتحقق من السقف والأرضية قبل العبور.');return true;}}catch(_){}
+        try{await horizon.request('goto '+(next[0]+0.5)+' '+(y+1)+' '+(next[2]+0.5)+' --near 0.35 --timeout 9',12000);const p=safetyVitals(await safetyState()).pos;if(p&&p[1]>=y+0.65){oreJobLog('تم استبدال كتلة اللافا ببلوك '+block+' والتحقق من السقف والأرضية قبل العبور.');return true;}}catch(_){}
       }
     }
   }
