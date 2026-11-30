@@ -1914,7 +1914,7 @@ const guardHandleCreeper=async(creeper,state)=>{
 };
 
 const guardAirBlock=id=>['air','minecraft:air','minecraft:cave_air','minecraft:void_air'].includes(String(id||'').toLowerCase());
-const guardUnsafeFooting=id=>/lava|water|fire|campfire|magma|cactus|powder_snow|void|portal|berry_bush|pointed_dripstone|tnt/i.test(String(id||''));
+const guardUnsafeFooting=id=>/lava|water|fire|campfire|magma|cactus|powder_snow|void|portal|berry_bush|pointed_dripstone|tnt|sand|gravel|suspicious_sand|suspicious_gravel/i.test(String(id||''));
 const guardCombatPositions=async(mob,state)=>{
   const current=guardVitals(state).pos;
   if(!current||!mob||!mob.pos)return [];
@@ -2093,7 +2093,7 @@ const guardFightTarget=async(mob,state,mode)=>{
 };
 
 const guardHandleSkeleton=async(mob,state)=>{
-  guardLog('سكيلتون: رفع الشيلد والاقتراب بمسار آمن، ثم ضربة محسوبة وتأكيد الضرر.');
+  guardLog('سكيلتون: رفع الشيلد والاقتراب بمسار آمن، ثم ضربة محسوبة وتأكيد الضرر. Starling لا يعرض كيان السهم في entities، لذلك يستخدم الحارس توقيت صد محافظًا بدل انتظار سهم غير مرصود.');
   return await guardFightTarget(mob,state,'ranged');
 };
 const guardHandleMelee=async(mob,state)=>{
@@ -2316,7 +2316,7 @@ const safePathBlocks=new Set(['grass_block','dirt','coarse_dirt','rooted_dirt','
 const tunnelVisited=new Set();
 const tunnelSolidBlocks=new Set(['stone','deepslate','cobbled_deepslate','tuff','granite','diorite','andesite','calcite','netherrack','end_stone','grass_block','dirt','coarse_dirt','rooted_dirt','podzol','mycelium']);
 const supportBlocks=new Set([...tunnelSolidBlocks,'dirt','coarse_dirt','rooted_dirt','podzol','mycelium','grass_block','cobblestone','mossy_cobblestone']);
-const dangerousBlock=id=>/lava|water|fire|campfire|magma|powder_snow|cactus|bedrock|spawner|chest|barrel|shulker|portal|void/i.test(String(id||''));
+const dangerousBlock=id=>/lava|water|fire|campfire|magma|powder_snow|cactus|bedrock|spawner|chest|barrel|shulker|portal|void|sand|gravel|pointed_dripstone|suspicious_sand|suspicious_gravel|tnt/i.test(String(id||''));
 const readTunnelBlock=async(p)=>{
   const v=await horizon.request('block '+p[0]+' '+p[1]+' '+p[2],7000);
   const id=String(v&&(v.block||v.state)||'').toLowerCase();
@@ -2756,14 +2756,18 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
       if(!targetSafetyNow.ok){oreJobLog('توقف الوصول إلى الخام: '+targetSafetyNow.reason);return false;}
       if(!await autoSafetyCheck()){oreJobLog('الحماية أوقفت إزالة الحاجب بسبب خطر قريب.');return false;}
       const blockerTier=minTier(blockerName),blockerRank=ranks[blockerTier]||1;
-      const blockerPick=['netherite','diamond','iron','copper','stone','wooden'].find(tool=>(ranks[tool]||0)>=blockerRank&&Number((inventory.counts||{})['minecraft:'+tool+'_pickaxe']||0)>0);
-      if(!blockerPick){
-        oreJobLog('الحاجب '+blockerId+' يحتاج بيكاكس '+blockerTier+' غير متاحة؛ لن أكسره بأداة غير مناسبة.');
+      const dirtLike=/dirt|grass|podzol|mycelium|clay|mud|moss_block|rooted_dirt/.test(blockerName);
+      const shovel=dirtLike?['netherite','diamond','iron','stone','golden','wooden'].find(tool=>Number((inventory.counts||{})['minecraft:'+tool+'_shovel']||0)>0):'';
+      const blockerTool=shovel?shovel:['netherite','diamond','iron','copper','stone','wooden'].find(tool=>(ranks[tool]||0)>=blockerRank&&Number((inventory.counts||{})['minecraft:'+tool+'_pickaxe']||0)>0);
+      const blockerItem=blockerTool?blockerTool+(shovel?'_shovel':'_pickaxe'):'';
+      if(!blockerTool){
+        oreJobLog('لا توجد أداة مناسبة لكسر الحاجب '+blockerId+'؛ لن أكسره باليد.');
         return false;
       }
-      if(blockerPick!==targetPick){
-        try{await horizon.request('select minecraft:'+blockerPick+'_pickaxe',9000);}
-        catch(selectError){oreJobLog('تعذر اختيار بيكاكس مناسبة للحاجب '+blockerId+': '+selectError.message);return false;}
+      const targetPickItem=targetPick+'_pickaxe';
+      if(blockerItem!==targetPickItem){
+        try{await horizon.request('select minecraft:'+blockerItem,9000);}
+        catch(selectError){oreJobLog('تعذر اختيار أداة مناسبة للحاجب '+blockerId+': '+selectError.message);return false;}
       }
       try{
         await easeLookAtBlock(blocker,playerPos,0.30);
@@ -2777,8 +2781,8 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
         oreJobLog('فشل إزالة الحاجب المؤكد '+blockerId+' عند '+blocker.join(',')+': '+breakError.message);
         return false;
       }finally{
-        if(blockerPick!==targetPick){
-          try{await horizon.request('select minecraft:'+targetPick+'_pickaxe',9000);}
+        if(blockerItem!==targetPickItem){
+          try{await horizon.request('select minecraft:'+targetPickItem,9000);}
           catch(restoreError){oreJobLog('تحذير: تعذر إعادة اختيار بيكاكس الخام الهدف: '+restoreError.message);}
         }
       }
