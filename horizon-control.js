@@ -451,7 +451,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
       </section>
       <section class="automation-panel" id="automation-panel" hidden aria-label="الأوتوماتيكيات">
         <div class="automation-intro"><strong>جامع الخامات التلقائي</strong><span class="automation-note">حدد عدة خامات والكمية المطلوبة من كل خام، ثم ابدأ التعدين المتتابع.</span></div>
-        <div class="automation-note">يختار خامًا قريبًا عبر مسار Starling. يزيل فقط الحاجب الطبيعي القريب الذي يحدده Starling صراحةً بعد فحصه والتأكد من زواله؛ يرفض البلوكات الخطرة أو المجهولة. الحفر تحت الأرض والحماية من الوحوش واللافا مرحلة لاحقة.</div>
+        <div class="automation-note">يختار خامًا قريبًا عبر مسار Starling. يزيل فقط الحاجب المباشر القريب الذي يحدده Starling، بما فيه عروق الخامات، بعد فحصه واختيار بيكاكس مناسبة والتأكد من زواله. يرفض البلوكات الخطرة أو المجهولة. توجيه الكاميرا تدريجي؛ الحفر تحت الأرض والحماية من الوحوش واللافا مرحلة لاحقة.</div>
         <div class="automation-note" style="margin:12px 0 8px">الخامات المتاحة</div>
         <div class="ore-grid" id="ore-grid">
           <div class="ore-option"><input type="checkbox" id="ore-coal_ore" value="coal_ore"><img src="/assets/minecraft/rendered/coal_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-coal_ore">خام الفحم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
@@ -1561,12 +1561,13 @@ oreJob.running=true;oreJob.cancel=false;oreJob.lines=[];oreJob.completed=0;oreJo
 runControl(async()=>{
 const dist=(a,b)=>Math.hypot(Number(a[0])-Number(b[0]),Number(a[1])-Number(b[1]),Number(a[2])-Number(b[2]));
 const safePathBlocks=new Set(['grass_block','dirt','coarse_dirt','rooted_dirt','podzol','mycelium','stone','cobblestone','mossy_cobblestone','granite','diorite','andesite','deepslate','cobbled_deepslate','tuff','calcite','netherrack','end_stone']);
-const aimAtVisibleOre=async(targetPos,initialPlayerPos)=>{
+const safePathOreBlocks=new Set(['coal_ore','deepslate_coal_ore','iron_ore','deepslate_iron_ore','copper_ore','deepslate_copper_ore','gold_ore','deepslate_gold_ore','redstone_ore','deepslate_redstone_ore','lapis_ore','deepslate_lapis_ore','diamond_ore','deepslate_diamond_ore','emerald_ore','deepslate_emerald_ore','nether_quartz_ore','nether_gold_ore','ancient_debris']);
+const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
   let playerPos=initialPlayerPos;
   for(let attempt=0;attempt<=3;attempt++){
     if(oreJob.cancel)return false;
     try{
-      await horizon.request('look-at block '+targetPos[0]+' '+targetPos[1]+' '+targetPos[2],9000);
+      await horizon.request('look-at block '+targetPos[0]+' '+targetPos[1]+' '+targetPos[2]+' --over 0.45',9000);
       return true;
     }catch(error){
       const message=String(error&&error.message||error);
@@ -1588,7 +1589,8 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos)=>{
       }
       const playerCell=playerPos.map(value=>Math.floor(Number(value)));
       const blockerDistance=dist(playerPos,[blocker[0]+0.5,blocker[1]+0.5,blocker[2]+0.5]);
-      if(!safePathBlocks.has(blockerId.slice('minecraft:'.length))||
+      const blockerName=blockerId.slice('minecraft:'.length);
+      if((!safePathBlocks.has(blockerName)&&!safePathOreBlocks.has(blockerName))||
          blocker.every((value,index)=>value===playerCell[index])||
          blocker[1]<playerCell[1]||
          !Number.isFinite(blockerDistance)||blockerDistance>3.25){
@@ -1606,11 +1608,26 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos)=>{
         oreJobLog('رفض تكسير الحاجب: نتيجة الفحص لا تطابق ما أبلغ به Starling عند '+blocker.join(',')+'.');
         return false;
       }
+      const blockerTier=minTier(blockerName),blockerRank=ranks[blockerTier]||1;
+      const blockerPick=['netherite','diamond','iron','copper','stone','wooden'].find(tool=>(ranks[tool]||0)>=blockerRank&&Number((inventory.counts||{})['minecraft:'+tool+'_pickaxe']||0)>0);
+      if(!blockerPick){
+        oreJobLog('الحاجب '+blockerId+' يحتاج بيكاكس '+blockerTier+' غير متاحة؛ لن أكسره بأداة غير مناسبة.');
+        return false;
+      }
+      if(blockerPick!==targetPick){
+        try{await horizon.request('select minecraft:'+blockerPick+'_pickaxe',9000);}
+        catch(selectError){oreJobLog('تعذر اختيار بيكاكس مناسبة للحاجب '+blockerId+': '+selectError.message);return false;}
+      }
       try{
         await horizon.request('break '+blocker.join(' ')+' --timeout 8',11000);
       }catch(breakError){
         oreJobLog('فشل إزالة الحاجب المؤكد '+blockerId+' عند '+blocker.join(',')+': '+breakError.message);
         return false;
+      }finally{
+        if(blockerPick!==targetPick){
+          try{await horizon.request('select minecraft:'+targetPick+'_pickaxe',9000);}
+          catch(restoreError){oreJobLog('تحذير: تعذر إعادة اختيار بيكاكس الخام الهدف: '+restoreError.message);}
+        }
       }
       let verification;
       try{verification=await horizon.request('block '+blocker.join(' '),7000);}
@@ -1678,7 +1695,7 @@ for(const candidate of candidates.slice(0,5)){
     oreJobLog('الخام ما زال خارج مدى التكسير ('+endDistance.toFixed(1)+' بلوك)؛ لن نكسر أي بلوك للوصول إليه.');
     continue;
   }
-  if(!await aimAtVisibleOre(candidate.pos,endPosition)){
+  if(!await aimAtVisibleOre(candidate.pos,endPosition,pick,inv)){
     oreJobLog('تم رفض الهدف '+candidate.pos.join(',')+' لأن وجه الخام غير ظاهر أو أن حاجبه غير آمن؛ تجربة هدف آخر.');
     continue;
   }
