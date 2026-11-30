@@ -2191,7 +2191,9 @@ const guardWaitForSkeletonShot=async(mob)=>{
     guardLog('لم يرصد الحارس سهمًا متجهًا للاعب خلال 4.2 ثانية؛ لن يندفع نحو السكيلتون، وسيعيد الفحص.');
     return false;
   }
-  guardLog('رصد الحارس سهمًا متجهًا للاعب؛ الشيلد مرفوع حتى يمر السهم أو يتوقف.');
+  guardLog('رصد الحارس سهمًا متجهًا للاعب؛ يوجه الشيلد نحو مسار السهم ويبقيه مرفوعًا حتى يمر أو يتوقف.');
+  await guardFaceProjectile(incoming.projectile,state);
+  await guardRaiseShield();
   const arrowId=incoming.projectile.id;
   let resolved=false;
   for(let i=0;i<28&&!oreJob.cancel;i++){
