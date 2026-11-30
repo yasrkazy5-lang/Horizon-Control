@@ -2064,7 +2064,7 @@ const guardFightTarget=async(mob,state,mode)=>{
     const strike=await guardAttackVerified(target,shield);
     if(strike.dead||!strike.entity){
       await guardReleaseShield();
-      guardLog('تم إسقاط '+mob.type+' وتأكيد اختفائه من الرصد.');
+      guardLog('أكد Starling موت '+mob.type+' أو اختفاءه بعد الضربة.');
       return true;
     }
     if(strike.damage){
@@ -2228,7 +2228,7 @@ const guardDefendIncomingArrow=async(state,projectile,hazards)=>{
     await guardRaiseShield();
     const initial=guardVitals(state);
     const id=projectile.id;
-    for(let i=0;i<26&&!oreJob.cancel;i++){
+    for(let i=0;i<40&&!oreJob.cancel;i++){
       await guardDelay(90);
       const current=await guardState(),v=guardVitals(current);
       if(initial.hp!=null&&v.hp!=null&&v.hp<initial.hp-0.1){
@@ -2256,7 +2256,7 @@ const guardDefendIncomingArrow=async(state,projectile,hazards)=>{
 };
 
 const guardHandleSkeleton=async(mob,state)=>{
-  guardLog('سكيلتون: رفع الشيلد والاقتراب بمسار آمن، ثم ضربة محسوبة وتأكيد الضرر. Starling لا يعرض كيان السهم في entities، لذلك يستخدم الحارس توقيت صد محافظًا بدل انتظار سهم غير مرصود.');
+  guardLog('سكيلتون: رصد اتجاه السهم من simulation إن كان متاحًا، ورفع الشيلد حتى يمر، ثم اقتراب محسوب وضربة مؤكدة.');
   return await guardFightTarget(mob,state,'ranged');
 };
 const guardHandleMelee=async(mob,state)=>{
