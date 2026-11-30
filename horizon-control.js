@@ -3129,7 +3129,7 @@ const autoSafetyCheck=async()=>{
     if(a!=='minecraft:air'&&a!=='air'&&!tunnelSolidBlocks.has(a.replace(/^minecraft:/,'')))continue;
     if(b!=='minecraft:air'&&b!=='air'&&!tunnelSolidBlocks.has(b.replace(/^minecraft:/,'')))continue;
     if(!await safetyPick())continue;
-    let ok=true;for(const pair of [[low,a],[high,b]]){if(pair[1]==='minecraft:air'||pair[1]==='air')continue;try{await horizon.request('look-at block '+pair[0].join(' '),6000);await horizon.request('break '+pair[0].join(' ')+' --timeout 8',10000);const t=await readTunnelBlock(pair[0]);if(t!=='minecraft:air'&&t!=='air'){ok=false;break;}}catch(_){ok=false;break;}}
+    let ok=true;for(const pair of [[low,a],[high,b]]){if(pair[1]==='minecraft:air'||pair[1]==='air')continue;try{if(!await safetyPick())throw new Error('لا توجد بيكاكس جاهزة قبل فتح الممر الجانبي.');await horizon.request('look-at block '+pair[0].join(' '),6000);await horizon.request('break '+pair[0].join(' ')+' --timeout 8',10000);const t=await readTunnelBlock(pair[0]);if(t!=='minecraft:air'&&t!=='air'){ok=false;break;}}catch(_){ok=false;break;}}
     if(!ok)continue;
     try{await horizon.request('goto '+(low[0]+0.5)+' '+y+' '+(low[2]+0.5)+' --near 0.35 --timeout 10',13000);}catch(_){continue;}
     const p=safetyVitals(await safetyState()).pos;if(!p||dist(p,[x+0.5,y,z+0.5])<0.45)continue;
@@ -3197,6 +3197,7 @@ const exploreTunnel=async()=>{
   if(!await safetyPick())throw new Error('لا توجد بيكاكس لفتح النفق.');
   for(const pair of [[next,low],[upper,high]]){
     if(pair[1]==='minecraft:air'||pair[1]==='air')continue;
+    if(!await safetyPick())throw new Error('لا توجد بيكاكس جاهزة قبل حفر النفق.');
     await horizon.request('look-at block '+pair[0].join(' '),7000);
     const b=await horizon.request('break '+pair[0].join(' ')+' --timeout 8',10000);
     if(!b||b.ok!==true)throw new Error('Starling لم يؤكد إزالة بلوك النفق.');
