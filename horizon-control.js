@@ -2004,7 +2004,7 @@ const guardHandleAmbush=async(state,decision)=>{
 };
 const guardEvaluate=async(state,entities,hazards)=>{
   const v=guardVitals(state),p=v.pos;
-  const hostileNames=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','witch','blaze','guardian','magma_cube','slime','ravager','hoglin','zoglin','wither_skeleton','breeze'];
+  const hostileNames=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','evoker','vex','witch','blaze','guardian','elder_guardian','magma_cube','slime','ravager','hoglin','zoglin','piglin_brute','zombified_piglin','wither_skeleton','wither','warden','enderman','ender_dragon','ghast','breeze'];
   const mobs=entities.filter(e=>hostileNames.some(name=>e.type.includes(name))).sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos));
   const creeper=entities.filter(e=>e.type.includes('creeper')).sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos))[0]||null;
   const nearest=mobs[0]||null;
