@@ -2445,32 +2445,45 @@ const guardHandleMelee=async(mob,state)=>{
   return await guardFightTarget(mob,state,'melee');
 };
 const guardHandleLowHealth=async(state,threat,hazards)=>{
-  const vitals=guardVitals(state),shield=await guardEnsureShield();
-  guardLog('الصحة '+(vitals.hp==null?'غير معروفة':vitals.hp)+'/20؛ تفعيل حالة النجاة.');
+  if(threat&&String(threat.type||'').includes('creeper')){
+    guardLog('الصحة انخفضت والكريبر ما زال قريبًا؛ أولوية الهروب من الانفجار قبل الأكل أو البناء.');
+    return await guardHandleCreeper(threat,state);
+  }
+  const vitals=guardVitals(state),p=vitals.pos;
+  const shield=await guardEnsureShield();
+  guardLog('الصحة '+(vitals.hp==null?'غير معروفة':vitals.hp)+'/20؛ وضع النجاة مع إبقاء الصد.');
   if(threat)await guardLookAt(threat);
-  if(shield)await guardRaiseShield();
-  await guardReleaseShield();
-  let updated=await guardState(),escaped=false;
-  if(threat){
-    try{escaped=await guardFindEscape(updated,hazards,threat);}catch(_){}
-    if(escaped)guardLog('اختار الحارس موضعًا صالحًا يبعد اللاعب عن العدو بدل الرجوع خطوة عشوائية.');
-    else try{await horizon.request('move back 0.45 --sprint',4000);}catch(_){}
+  if(shield&&!await guardRaiseShield())return false;
+  let updated=await guardState(),escaped=!threat;
+  if(threat&&p){
+    // Backpedal with the camera still facing the attacker: no goto task and no shield release.
+    try{await guardRawKey('s','down');await guardDelay(420);await guardRawKey('s','up');}
+    catch(_){try{await guardRawKey('s','up');}catch(__){}}
     updated=await guardState();
+    const afterPos=guardVitals(updated).pos;
+    const remaining=guardDistance(afterPos,threat.pos);
+    escaped=Number.isFinite(remaining)&&remaining>6;
+    if(escaped)guardLog('ابتعد اللاعب عن العدو مع بقاء وجهه والشيلد في اتجاهه.');
   }
-  try{await guardBuildShelter(updated,threat);}catch(_){}
+  if(!escaped){
+    if(shield){await guardLookAt(threat);await guardRaiseShield();safetyGuardian.keepShieldUp=true;}
+    guardLog('لم يستطع الحارس تأمين مسافة للطعام أو البناء؛ سيبقى على الصد ولن يفتح الحقيبة بجوار العدو.');
+    return false;
+  }
+  if(threat){
+    const built=await guardBuildShelter(updated,threat);
+    updated=await guardState();
+    if(built)guardLog('بنى ساترًا بعد الابتعاد عن مدى ضرب العدو.');
+  }
+  if(shield)await guardReleaseShield();
   const current=guardVitals(await guardState());
-  const screenState=await guardState();
-  if(screenState.screen!=='playing'){
-    try{await horizon.request('close',4500);}catch(_){}
-  }
   const food=await guardBestFood(current.hp,current.food);
   if(food){
     try{
       await horizon.request('use-item --hold 1.8',3500);
       await guardDelay(500);
       const after=guardVitals(await guardState());
-      guardLog('أكل '+food+'؛ الصحة الآن '+(after.hp??'؟')+' والجوع '+(after.food??'؟')+'.');
-      if(after.hp!=null&&after.hp<10&&food==='rotten_flesh')guardLog('الأكل وحده لم يعالج الخطر فورًا؛ سيبقى الحارس في وضع النجاة.');
+      guardLog('أكل '+food+' بعد تأمين المسافة؛ الصحة '+(after.hp??'؟')+' والجوع '+(after.food??'؟')+'.');
     }catch(error){guardLog('تعذر إكمال الأكل: '+error.message);}
   }else guardLog('لم يجد الحارس طعامًا في الإنفنتوري.');
   const after=guardVitals(await guardState());
@@ -2502,11 +2515,12 @@ const guardEvaluate=async(state,entities,hazards,projectiles)=>{
   if(v.hp!=null)safetyGuardian.lastHealth=v.hp;
   safetyGuardian.lastHurt=v.hurt;
   if(directLava.length||directFire.length)return {kind:'environment',threat:directLava[0]||directFire[0],mobs,creeper,nearest,v};
-  if(v.hp!=null&&(v.hp<=8||changedHealth||hurtPulse))return {kind:'health',threat:creeper||nearest,mobs,creeper,nearest,v};
+  // A live creeper fuse outranks ordinary low-health recovery: never open inventory or build beside it.
+  if(creeper&&guardDistance(p,creeper.pos)<=9)return {kind:'creeper',threat:creeper,mobs,creeper,nearest,v};
+  if(v.hp!=null&&(v.hp<=8||changedHealth||hurtPulse))return {kind:'health',threat:nearest,mobs,creeper,nearest,v};
   if(v.air!=null&&v.air<=100)return {kind:'air',threat:null,mobs,creeper,nearest,v};
   const incomingArrow=guardIncomingArrow(projectiles,p);
   if(incomingArrow)return {kind:'projectile',threat:{id:incomingArrow.projectile.id,type:'arrow',pos:incomingArrow.projectile.pos},projectile:incomingArrow.projectile,mobs,creeper,nearest,v};
-  if(creeper&&guardDistance(p,creeper.pos)<=9)return {kind:'creeper',threat:creeper,mobs,creeper,nearest,v};
   const ranged=mobs.find(e=>['skeleton','stray','bogged','pillager'].some(n=>e.type.includes(n)));
   if(ranged&&guardDistance(p,ranged.pos)<=8)return {kind:'ranged',threat:ranged,mobs,creeper,nearest,v};
   const avoid=mobs.find(e=>['warden','enderman','wither','ender_dragon','ghast'].some(n=>e.type.includes(n)));
