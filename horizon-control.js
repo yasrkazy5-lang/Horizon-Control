@@ -1569,43 +1569,311 @@ const readTunnelBlock=async(p)=>{
   if(!v||v.loaded!==true||!id)throw new Error('فشل فحص بلوك النفق عند '+p.join(',')+'؛ الحماية أوقفت الحفر.');
   return id;
 };
-const autoSafetyCheck=async()=>{
-  if(oreJob.cancel)return false;
-  let entities;
-  try{entities=await horizon.request('entities 10 minecraft:creeper',7000);}
-  catch(e){throw new Error('تعذر فحص الكريبر؛ الحماية أوقفت الحركة: '+e.message);}
-  if(JSON.stringify(entities||{}).toLowerCase().includes('creeper'))
-    throw new Error('تم رصد كريبر قريب؛ أوقفت التعدين تلقائيًا. ابتعد أو تعامل معه ثم أعد التشغيل.');
+
+const safetyWait=ms=>new Promise(r=>setTimeout(r,ms));
+const safetyItem=v=>{
+  if(typeof v==='string')return v.toLowerCase().replace(/^minecraft:/,'').split('[')[0];
+  if(!v||typeof v!=='object')return '';
+  let x=v.item||v.id||v.name||v.item_id||v.identifier||v.type||'';
+  if(x&&typeof x==='object')x=x.id||x.name||'';
+  return String(x).toLowerCase().replace(/^minecraft:/,'').split('[')[0];
+};
+const safetyRows=v=>{
+  if(Array.isArray(v))return v;
+  if(v&&typeof v==='object'){
+    for(const k of ['entities','mobs','nearest','results','items','entries'])if(Array.isArray(v[k]))return v[k];
+    return Object.values(v).filter(x=>x&&typeof x==='object'&&(x.id!=null||x.type!=null||x.pos!=null||x.position!=null));
+  }
+  return [];
+};
+const safetyInv=async()=>{const v=await horizon.request('inventory',9000);return v&&v.result&&typeof v.result==='object'?v.result:v;};
+const safetyState=async()=>{const v=await horizon.request('state',8000);return v&&v.result&&typeof v.result==='object'?v.result:v;};
+const safetyVitals=s=>{
+  const p=(s&&s.player)||s||{},raw=p.position||p.pos||(s&&(s.position||s.pos));
+  const pos=Array.isArray(raw)?raw.slice(0,3).map(Number):raw&&typeof raw==='object'?[Number(raw.x),Number(raw.y),Number(raw.z)]:null;
+  const hp=Number(p.health??p.hp),food=Number(p.food??p.food_level);
+  return {p,pos:pos&&pos.length===3&&pos.every(Number.isFinite)?pos:null,hp:Number.isFinite(hp)?hp:null,food:Number.isFinite(food)?food:null};
+};
+const safetyLists=inv=>{
+  const h=inv&&(inv.hotbar||inv.quickbar||inv.hot_bar);
+  let m=inv&&(inv.main||inv.main_inventory||inv.storage||inv.items||inv.slots||inv.contents||inv.inventory);
+  let hot=Array.isArray(h)?h.map((v,i)=>({v,i,slot:Number((v&&(v.slot??v.index??v.inventory_slot))??i)})):
+    h&&typeof h==='object'?Object.entries(h).map(([k,v],i)=>({v,i,slot:Number((v&&(v.slot??v.index??v.inventory_slot))??k)})):[];
+  let main=Array.isArray(m)?m.map((v,i)=>({v,i,slot:Number((v&&(v.slot??v.index??v.inventory_slot))??i)})):
+    m&&typeof m==='object'?Object.entries(m).map(([k,v],i)=>({v,i,slot:Number((v&&(v.slot??v.index??v.inventory_slot))??k)})):[];
+  const main27=Array.isArray(m)&&m.length===27;
+  if(!hot.length&&main.length>=36){hot=main.filter(x=>x.slot>=0&&x.slot<=8);main=main.filter(x=>x.slot>=9&&x.slot<=35);}
+  return {hot,main,main27};
+};
+const safetyCount=(inv,name)=>{
+  const c=inv&&(inv.counts||inv.item_counts||inv.items_count)||{},n=Number(c['minecraft:'+name]??c[name]);
+  if(Number.isFinite(n)&&n>0)return n;
+  const d=safetyLists(inv);let total=0;
+  for(const r of [...d.hot,...d.main])if(safetyItem(r.v)===name)total+=Number(r.v.count||r.v.amount||1);
+  if(safetyItem(inv&&(inv.offhand||inv.off_hand))===name)total+=1;
+  return total;
+};
+const safetySelect=async name=>{
+  let inv=await safetyInv(),d=safetyLists(inv),h=d.hot.find(x=>safetyItem(x.v)===name);
+  if(h){const slot=h.slot>=0&&h.slot<=8?h.slot+1:h.slot;await horizon.request('select '+Math.max(1,Math.min(9,slot)),7000);return true;}
+  const m=d.main.find(x=>safetyItem(x.v)===name);
+  if(m){
+    let from=m.slot;if(d.main27&&from>=0&&from<=26)from+=9;if(from<9||from>35)from=m.i+9;
+    if(from>=9&&from<=35){
+      const s=await safetyState(),selected=Number(s.selected||(s.player&&s.player.selected)||1),to=35+(selected>=1&&selected<=9?Math.floor(selected):1);
+      let picked=false,done=false;
+      try{await horizon.request('open-inventory',7000);await horizon.request('click-slot '+from,7000);picked=true;await horizon.request('click-slot '+to,7000);done=true;await horizon.request('key e tap',5000);}
+      catch(_){if(picked&&!done){try{await horizon.request('click-slot '+from,5000);}catch(_){}}try{await horizon.request('key e tap',4000);}catch(_){}}
+      inv=await safetyInv();d=safetyLists(inv);h=d.hot.find(x=>safetyItem(x.v)===name);
+      if(h){const slot=h.slot>=0&&h.slot<=8?h.slot+1:h.slot;await horizon.request('select '+slot,7000);return true;}
+    }
+  }
+  try{await horizon.request('select minecraft:'+name,7000);return true;}catch(_){return false;}
+};
+const safetyShield=async()=>{
+  let inv=await safetyInv(),off=safetyItem(inv&&(inv.offhand||inv.off_hand));
+  if(off!=='shield'){try{off=safetyItem((await safetyState()).offhand);}catch(_){}}
+  if(off==='shield')return true;
+  if(safetyCount(inv,'shield')<1||!await safetySelect('shield'))return false;
+  try{await horizon.request('key f tap',5000);await safetyWait(180);}catch(_){return false;}
+  inv=await safetyInv();off=safetyItem(inv&&(inv.offhand||inv.off_hand));
+  if(off!=='shield'){try{off=safetyItem((await safetyState()).offhand);}catch(_){}}
+  return off==='shield';
+};
+const safetySword=async()=>{
+  const inv=await safetyInv();
+  for(const x of ['netherite_sword','diamond_sword','iron_sword','stone_sword','golden_sword','wooden_sword'])
+    if(safetyCount(inv,x)>0&&await safetySelect(x))return x;
+  return '';
+};
+const safetyPick=async()=>{
+  const inv=await safetyInv();
+  for(const x of ['netherite_pickaxe','diamond_pickaxe','iron_pickaxe','copper_pickaxe','stone_pickaxe','wooden_pickaxe'])
+    if(safetyCount(inv,x)>0&&await safetySelect(x))return x;
+  return '';
+};
+const safetyBlock=async()=>{
+  const inv=await safetyInv();
+  for(const x of ['dirt','cobblestone','netherrack','cobbled_deepslate','stone','andesite','granite','tuff'])
+    if(safetyCount(inv,x)>0&&await safetySelect(x))return x;
+  return '';
+};
+const safetyFood=async hp=>{
+  const inv=await safetyInv();
+  const list=hp!=null&&hp<=8?['enchanted_golden_apple','golden_apple','cooked_beef','golden_carrot','cooked_porkchop','cooked_mutton','cooked_chicken','cooked_salmon','bread','baked_potato','pumpkin_pie','apple','carrot','potato','melon_slice','dried_kelp','rotten_flesh']:['cooked_beef','golden_carrot','cooked_porkchop','cooked_mutton','cooked_chicken','cooked_salmon','bread','baked_potato','pumpkin_pie','apple','carrot','potato','melon_slice','dried_kelp','rotten_flesh','golden_apple'];
+  for(const x of list)if(safetyCount(inv,x)>0&&await safetySelect(x))return x;
+  return '';
+};
+const safetyEntities=async()=>{
+  const raw=await horizon.request('entities 12',9000);
+  return safetyRows(raw).map(e=>{
+    const o=e.entity||e;let t=o.type||o.entity_type||o.kind||o.name||e.type||'';
+    if(typeof t==='object')t=t.id||t.name||'';
+    const r=o.position||o.pos||o.location||e.position||e.pos;
+    const pos=Array.isArray(r)?r.slice(0,3).map(Number):r&&typeof r==='object'?[Number(r.x??r[0]),Number(r.y??r[1]),Number(r.z??r[2])]:null;
+    const id=o.id??o.entity_id??o.entityId??e.id;
+    return {type:String(t).toLowerCase().replace(/^minecraft:/,'').split('[')[0],id:id==null?'':String(id),pos:pos&&pos.every(Number.isFinite)?pos:null};
+  }).filter(e=>e.type);
+};
+const safetyDist=(a,b)=>a&&b?dist(a,b):Infinity;
+const safetyRelease=async()=>{try{await horizon.request('mouse right up',4000);}catch(_){}};
+const safetyRaise=async()=>{try{await horizon.request('mouse right down',4000);}catch(_){}};
+const safetyPlace=async(pos,item)=>{
+  const before=await readTunnelBlock(pos);if(before!=='minecraft:air'&&before!=='air')return false;
+  try{await horizon.request('place '+pos.join(' ')+' --item minecraft:'+item,9000);}catch(_){return false;}
+  await safetyWait(160);const after=await readTunnelBlock(pos);return after==='minecraft:'+item||after===item;
+};
+const safetyBarrier=async(state,threat)=>{
+  const v=safetyVitals(state),p=v.pos;if(!p)return false;
+  let dx=0,dz=1;
+  if(threat&&threat.pos){const vx=threat.pos[0]-p[0],vz=threat.pos[2]-p[2];if(Math.abs(vx)>=Math.abs(vz))dx=vx>=0?1:-1;else dz=vz>=0?1:-1;}
+  else{const yaw=Number(v.p.yaw??v.p.rotation_yaw??state.yaw??state.rotation_yaw);if(Number.isFinite(yaw)){dx=Math.round(-Math.sin(yaw*Math.PI/180));dz=Math.round(Math.cos(yaw*Math.PI/180));}}
+  const x=Math.floor(p[0])+dx,y=Math.floor(p[1]),z=Math.floor(p[2])+dz,low=[x,y,z],high=[x,y+1,z],floor=[x,y-1,z];
+  const a=await readTunnelBlock(low),b=await readTunnelBlock(high),f=await readTunnelBlock(floor);
+  if(dangerousBlock(a)||dangerousBlock(b)||!supportBlocks.has(f.replace(/^minecraft:/,'')))return false;
+  if((a!=='minecraft:air'&&a!=='air')||(b!=='minecraft:air'&&b!=='air'))return false;
+  const block=await safetyBlock();if(!block)return false;
+  if(!await safetyPlace(low,block))return false;
+  const top=await safetyPlace(high,block);
+  oreJobLog(top?'تم بناء حاجز دفاعي بارتفاع بلوكين.':'تم وضع حاجز سفلي؛ تعذر إكمال الجزء العلوي.');
   return true;
 };
-const exploreTunnel=async()=>{
-  await autoSafetyCheck();
-  const st=await horizon.request('state',9000),p=st&&st.player&&st.player.position;
-  const player=st&&st.player||{};
-  const yaw=Number(player.yaw??player.rotation_yaw??(st&&st.yaw)??(st&&st.rotation_yaw));
-  if(!Array.isArray(p)||p.length!==3||!p.every(v=>Number.isFinite(Number(v)))||!Number.isFinite(yaw))
-    throw new Error('لا يمكن تحديد موقع اللاعب واتجاهه بدقة؛ لم يبدأ حفر النفق.');
-  const rad=yaw*Math.PI/180,dx=Math.round(-Math.sin(rad)),dz=Math.round(Math.cos(rad));
-  if(Math.abs(dx)+Math.abs(dz)!==1)throw new Error('اتجاه النفق غير صالح؛ الحماية أوقفت الحفر.');
-  const feetY=Math.floor(Number(p[1])),baseX=Math.floor(Number(p[0])),baseZ=Math.floor(Number(p[2]));
-  const next=[baseX+dx,feetY,baseZ+dz],upper=[next[0],feetY+1,next[2]],key=next.join(',');
-  if(tunnelVisited.has(key))throw new Error('تم استكشاف هذا المقطع من قبل ولا يوجد مسار جديد آمن في الاتجاه الحالي.');
-  const [lowerId,upperId]=await Promise.all([readTunnelBlock(next),readTunnelBlock(upper)]);
-  const hazardous=id=>/lava|water|fire|campfire|magma|powder_snow|cactus|bedrock|spawner|chest|barrel|shulker|portal/i.test(id);
-  if(hazardous(lowerId)||hazardous(upperId))throw new Error('تم رصد بلوك خطر أو غير قابل للحفر أمام النفق؛ الحماية أوقفت التقدم.');
-  if(lowerId!=='minecraft:air'&&!tunnelSolidBlocks.has(lowerId.replace(/^minecraft:/,'')))
-    throw new Error('بلوك غير معروف أمام النفق ('+lowerId+'); لن أكسره تلقائيًا.');
-  if(upperId!=='minecraft:air'&&!tunnelSolidBlocks.has(upperId.replace(/^minecraft:/,'')))
-    throw new Error('بلوك غير معروف فوق مسار النفق ('+upperId+'); لن أكسره تلقائيًا.');
-  if(lowerId!=='minecraft:air'){await horizon.request('look-at block '+next.join(' '),7000);const b=await horizon.request('break '+next.join(' ')+' --timeout 8',10000);if(!b||b.ok!==true)throw new Error('Starling لم يؤكد حفر الممر؛ أوقفت الحماية العملية.');}
-  if(upperId!=='minecraft:air'){await horizon.request('look-at block '+upper.join(' '),7000);const b=await horizon.request('break '+upper.join(' ')+' --timeout 8',10000);if(!b||b.ok!==true)throw new Error('Starling لم يؤكد إزالة بلوك ارتفاع الممر؛ أوقفت الحماية العملية.');}
-  await autoSafetyCheck();
-  await horizon.request('goto '+(next[0]+0.5)+' '+feetY+' '+(next[2]+0.5)+' --near 0.25 --timeout 12',15000);
-  const after=await horizon.request('state',9000),np=after&&after.player&&after.player.position;
-  if(!Array.isArray(np)||dist(np,p)<0.35)throw new Error('لم يتقدم اللاعب داخل النفق؛ لن أكرر الحفر في نفس المقطع.');
-  tunnelVisited.add(key);
-  oreJobLog('استكشاف تلقائي: تم فتح مقطع نفق آمن بطول بلوك واحد، وسيعاد البحث عن الخام في المنطقة الجديدة.');
+const safetyCreeper=async(c,state)=>{
+  const shield=await safetyShield(),sword=await safetySword();
+  try{if(c.id)await horizon.request('look-at entity '+c.id+' --over 0.2',7000);}catch(_){}
+  if(shield&&sword)await safetyRaise();
+  oreJobLog(shield?'كريبر قريب: تجهيز الشيلد والتراجع أثناء الصد.':'كريبر قريب: لا يوجد شيلد؛ الابتعاد والحاجز أولًا.');
+  let last=safetyDist(safetyVitals(state).pos,c.pos);
+  for(let i=0;i<7&&!oreJob.cancel;i++){
+    if(shield)await safetyRaise();
+    try{await horizon.request('move back 0.85 --sprint',5500);}catch(_){}
+    await safetyWait(180);
+    let st,rows;try{st=await safetyState();rows=await safetyEntities();}catch(_){continue;}
+    const p=safetyVitals(st).pos,near=rows.filter(e=>e.type.includes('creeper')).sort((a,b)=>safetyDist(p,a.pos)-safetyDist(p,b.pos))[0];
+    if(!near){await safetyRelease();oreJobLog('الكريبر اختفى من الرصد؛ استئناف التعدين.');return true;}
+    const d=safetyDist(p,near.pos);
+    if(d>9){await safetyRelease();oreJobLog('الكريبر ابتعد أكثر من 9 بلوكات؛ استئناف التعدين.');return true;}
+    if(d<=4||d<=last+0.15){await safetyRelease();try{await safetyBarrier(st,near);}catch(_){}if(shield)await safetyRaise();try{await horizon.request(i%2?'move right 0.45 --sprint':'move left 0.45 --sprint',4500);}catch(_){}}
+    last=d;
+  }
+  await safetyRelease();
+  let st,rows;try{st=await safetyState();rows=await safetyEntities();}catch(_){return false;}
+  const p=safetyVitals(st).pos,near=rows.filter(e=>e.type.includes('creeper')).sort((a,b)=>safetyDist(p,a.pos)-safetyDist(p,b.pos))[0];
+  if(!near||safetyDist(p,near.pos)>9){oreJobLog('تم إبعاد الكريبر؛ استئناف التعدين.');return true;}
+  oreJobLog('الكريبر ما زال قريبًا؛ تعليق التعدين مؤقتًا وإعادة الفحص تلقائيًا.');return false;
 };
+const safetySkeleton=async(mob)=>{
+  if(!mob.id)return false;
+  const shield=await safetyShield();await safetySword();
+  if(!shield){oreJobLog('سكيلتون قريب ولا يوجد شيلد؛ لن يندفع اللاعب نحوه.');return false;}
+  try{await horizon.request('look-at entity '+mob.id+' --over 0.2',7000);}catch(_){}
+  let old=[];try{old=(await safetyEntities()).filter(e=>e.type.includes('arrow')).map(e=>e.id||JSON.stringify(e.pos));}catch(_){}
+  await safetyRaise();oreJobLog('سكيلتون: الشيلد مرفوع؛ انتظار السهم قبل الهجوم.');
+  let fired=false;
+  for(let i=0;i<12&&!oreJob.cancel;i++){await safetyWait(250);let rows=[];try{rows=await safetyEntities();}catch(_){continue;}if(rows.some(e=>e.type.includes('arrow')&&!old.includes(e.id||JSON.stringify(e.pos)))){fired=true;break;}}
+  if(!fired){await safetyRelease();return false;}
+  await safetyWait(450);await safetyRelease();
+  for(let i=0;i<4&&!oreJob.cancel;i++){
+    try{await horizon.request('move forward 0.4 --sprint --jump',4000);}catch(_){}
+    try{await horizon.request('attack '+mob.id,6500);}catch(_){}
+    await safetyWait(180);let rows=[];try{rows=await safetyEntities();}catch(_){}
+    if(!rows.some(e=>e.id===mob.id&&e.type.includes('skeleton'))){oreJobLog('اختفى السكيلتون بعد الهجوم.');return true;}
+    await safetyRaise();await safetyWait(260);await safetyRelease();
+  }
+  oreJobLog('السكيلتون ما زال قريبًا؛ يستمر الصد ويُعلّق التعدين.');return false;
+};
+const safetyMelee=async(mob)=>{
+  if(!mob.id)return false;
+  const shield=await safetyShield(),sword=await safetySword();
+  if(!sword){oreJobLog('مخلوق عدائي قريب ولا يوجد سيف؛ تعليق التعدين.');return false;}
+  try{await horizon.request('look-at entity '+mob.id+' --over 0.2',6000);}catch(_){}
+  if(shield)await safetyRaise();
+  try{await horizon.request('move forward 0.35',4000);}catch(_){}
+  await safetyRelease();
+  for(let i=0;i<6&&!oreJob.cancel;i++){
+    try{await horizon.request('jump',3000);}catch(_){}
+    try{await horizon.request('attack '+mob.id,6500);}catch(_){}
+    await safetyWait(170);let rows=[];try{rows=await safetyEntities();}catch(_){}
+    if(!rows.some(e=>e.id===mob.id)){oreJobLog('تم إسقاط '+mob.type+'؛ اختفى من الرصد.');return true;}
+    const st=await safetyState(),hp=safetyVitals(st).hp;if(hp!=null&&hp<=8)return false;
+    if(shield){await safetyRaise();await safetyWait(250);await safetyRelease();}
+  }
+  oreJobLog('المخلوق لا يزال قريبًا؛ تأجيل التعدين وإعادة الدفاع.');return false;
+};
+const safetyLowHealth=async(state,threat)=>{
+  const v=safetyVitals(state),shield=await safetyShield();
+  oreJobLog('الصحة منخفضة ('+(v.hp==null?'؟':v.hp)+')؛ انسحاب وحاجز وطعام.');
+  if(threat&&threat.id){try{await horizon.request('look-at entity '+threat.id+' --over 0.2',6000);}catch(_){}
+  }
+  if(shield)await safetyRaise();try{await horizon.request('move back 0.75 --sprint',5000);}catch(_){}
+  await safetyRelease();try{await safetyBarrier(state,threat);}catch(_){}
+  const food=await safetyFood(v.hp);
+  if(food){try{await horizon.request('use-item --hold 1.8',3500);await safetyWait(450);const after=safetyVitals(await safetyState());oreJobLog('أكل '+food+'؛ الصحة '+(after.hp??'؟')+' والجوع '+(after.food??'؟')+'.');}catch(error){oreJobLog('تعذر استخدام الطعام '+food+': '+error.message);}}
+  else oreJobLog('لا يوجد طعام ظاهر؛ التعدين يظل معلّقًا حتى تتحسن الصحة.');
+  const after=safetyVitals(await safetyState());return after.hp!=null&&after.hp>10;
+};
+let safetyLastHp=null,safetyLastError='';
+const autoSafetyCheck=async()=>{
+  if(oreJob.cancel)return false;
+  let state,rows;try{[state,rows]=await Promise.all([safetyState(),safetyEntities()]);}
+  catch(error){const msg='فشل فحص الحماية؛ تم تعليق الحركة: '+error.message;if(msg!==safetyLastError){oreJobLog(msg);safetyLastError=msg;}return false;}
+  safetyLastError='';const v=safetyVitals(state),p=v.pos;
+  const creepers=rows.filter(e=>e.type.includes('creeper')).sort((a,b)=>safetyDist(p,a.pos)-safetyDist(p,b.pos));
+  const names=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','witch','blaze','guardian','magma_cube','slime','ravager','hoglin','zoglin'];
+  const mobs=rows.filter(e=>names.some(n=>e.type.includes(n))).sort((a,b)=>safetyDist(p,a.pos)-safetyDist(p,b.pos));
+  const hurt=safetyLastHp!=null&&v.hp!=null&&safetyLastHp-v.hp>=2;if(v.hp!=null)safetyLastHp=v.hp;
+  if(v.hp!=null&&(v.hp<=8||hurt))return await safetyLowHealth(state,creepers[0]||mobs[0]||null);
+  if(creepers.length&&safetyDist(p,creepers[0].pos)<=9)return await safetyCreeper(creepers[0],state);
+  const ranged=mobs.find(e=>['skeleton','stray','bogged','pillager'].some(n=>e.type.includes(n)));
+  if(ranged&&safetyDist(p,ranged.pos)<=9)return await safetySkeleton(ranged);
+  const melee=mobs.find(e=>!['skeleton','stray','bogged','pillager'].some(n=>e.type.includes(n)));
+  if(melee&&safetyDist(p,melee.pos)<=5.5)return await safetyMelee(melee);
+  return true;
+};
+const safetyOpenSide=async(x,z,y,dx,dz)=>{
+  const sx=-dz,sz=dx;
+  for(const side of [1,-1]){
+    const low=[x+sx*side,y,z+sz*side],high=[low[0],y+1,low[2]],floor=[low[0],y-1,low[2]];
+    let a,b,f;try{a=await readTunnelBlock(low);b=await readTunnelBlock(high);f=await readTunnelBlock(floor);}catch(_){continue;}
+    if(dangerousBlock(a)||dangerousBlock(b)||!supportBlocks.has(f.replace(/^minecraft:/,'')))continue;
+    if(a!=='minecraft:air'&&a!=='air'&&!tunnelSolidBlocks.has(a.replace(/^minecraft:/,'')))continue;
+    if(b!=='minecraft:air'&&b!=='air'&&!tunnelSolidBlocks.has(b.replace(/^minecraft:/,'')))continue;
+    if(!await safetyPick())continue;
+    let ok=true;for(const pair of [[low,a],[high,b]]){if(pair[1]==='minecraft:air'||pair[1]==='air')continue;try{await horizon.request('look-at block '+pair[0].join(' '),6000);await horizon.request('break '+pair[0].join(' ')+' --timeout 8',10000);const t=await readTunnelBlock(pair[0]);if(t!=='minecraft:air'&&t!=='air'){ok=false;break;}}catch(_){ok=false;break;}}
+    if(!ok)continue;
+    try{await horizon.request('goto '+(low[0]+0.5)+' '+y+' '+(low[2]+0.5)+' --near 0.35 --timeout 10',13000);}catch(_){continue;}
+    const p=safetyVitals(await safetyState()).pos;if(!p||dist(p,[x+0.5,y,z+0.5])<0.45)continue;
+    tunnelVisited.add(low.join(','));oreJobLog('تم فتح ممر جانبي حول اللافا؛ متابعة التعدين بمحاذاتها.');return true;
+  }
+  return false;
+};
+const safetyHandleLava=async(next,upper,y,dx,dz)=>{
+  const sx=-dz,sz=dx,points=[next,upper,[next[0],y+2,next[2]],[next[0]+dx,y,next[2]+dz],[next[0]+2*dx,y,next[2]+2*dz],[next[0]+sx,y,next[2]+sz],[next[0]-sx,y,next[2]-sz]];
+  const ids=[];for(const pos of points){try{ids.push(await readTunnelBlock(pos));}catch(_){ids.push(null);}}
+  const lava=ids.filter(id=>id&&id.includes('lava'));if(!lava.length)return false;
+  oreJobLog('لافا أمام الطريق؛ فحص حجم المجرى قبل المرور.');
+  if(lava.length>2&&await safetyOpenSide(next[0]-dx,next[2]-dz,y,dx,dz))return true;
+  const lower=ids[0]&&ids[0].includes('lava'),upperLava=ids[1]&&ids[1].includes('lava');
+  if(lower&&!upperLava){
+    const block=await safetyBlock();
+    if(block&&await safetyPlace(next,block).catch(()=>false)){
+      const head=await readTunnelBlock(upper),roof=await readTunnelBlock([upper[0],y+2,upper[2]]),floor=await readTunnelBlock([next[0],y-1,next[2]]);
+      if((head==='minecraft:air'||head==='air')&&(roof==='minecraft:air'||roof==='air')&&supportBlocks.has(floor.replace(/^minecraft:/,''))){
+        try{await horizon.request('goto '+(next[0]+0.5)+' '+(y+1)+' '+(next[2]+0.5)+' --near 0.35 --timeout 9',12000);const p=safetyVitals(await safetyState()).pos;if(p&&p[1]>=y+0.65){oreJobLog('تم سد مجرى اللافا ببلوك '+block+' والتحقق من السقف والأرضية قبل العبور.');return true;}}catch(_){}
+      }
+    }
+  }
+  const st=await safetyState(),dimension=String(st.dimension||(st.world&&st.world.dimension)||'').toLowerCase();
+  if(dimension&&!dimension.includes('nether')){
+    const inv=await safetyInv();
+    if(safetyCount(inv,'water_bucket')>0&&await safetySelect('water_bucket')){
+      try{
+        await horizon.request('look-at block '+(lower?next:upper).join(' '),6000);
+        await horizon.request('use-item --hold 0.35',3500);await safetyWait(650);
+        const check=[];for(const pos of points){try{check.push(await readTunnelBlock(pos));}catch(_){check.push(null);}}
+        if(!check.some(id=>id&&id.includes('lava'))){
+          let lo=await readTunnelBlock(next),hi=await readTunnelBlock(upper);
+          if(lo.includes('obsidian')||lo.includes('cobblestone')){
+            const pick=await safetyPick();
+            if(pick&&(!lo.includes('obsidian')||pick.includes('diamond')||pick.includes('netherite'))){try{await horizon.request('look-at block '+next.join(' '),6000);await horizon.request('break '+next.join(' ')+' --timeout 12',14000);}catch(_){}}
+          }
+          lo=await readTunnelBlock(next);hi=await readTunnelBlock(upper);
+          if((lo==='minecraft:air'||lo==='air'||lo.includes('water'))&&(hi==='minecraft:air'||hi==='air'||hi.includes('water'))){oreJobLog('الماء أزال اللافا من المسار المفحوص؛ تم التحقق من مساحة القدم والرأس.');return true;}
+        }
+      }catch(error){oreJobLog('الماء لم ينتج طريقًا مؤكدًا: '+error.message);}
+    }
+  }
+  if(await safetyOpenSide(next[0]-dx,next[2]-dz,y,dx,dz))return true;
+  oreJobLog('لا يوجد عبور آمن مؤكد حول اللافا؛ تعليق الحفر عندها وإعادة المحاولة لاحقًا.');return false;
+};
+const exploreTunnel=async()=>{
+  if(!await autoSafetyCheck())return false;
+  const st=await safetyState(),v=safetyVitals(st),p=v.pos,pl=v.p,yaw=Number(pl.yaw??pl.rotation_yaw??st.yaw??st.rotation_yaw);
+  if(!p||!Number.isFinite(yaw))throw new Error('لا يمكن تحديد موقع اللاعب واتجاهه.');
+  const rad=yaw*Math.PI/180,dx=Math.round(-Math.sin(rad)),dz=Math.round(Math.cos(rad));
+  if(Math.abs(dx)+Math.abs(dz)!==1)throw new Error('اتجاه النفق غير صالح.');
+  const y=Math.floor(p[1]),x=Math.floor(p[0]),z=Math.floor(p[2]),next=[x+dx,y,z+dz],upper=[x+dx,y+1,z+dz],roof=[x+dx,y+2,z+dz],key=next.join(',');
+  if(tunnelVisited.has(key))return await safetyOpenSide(x,z,y,dx,dz);
+  const low=await readTunnelBlock(next),high=await readTunnelBlock(upper),top=await readTunnelBlock(roof);
+  if(low.includes('lava')||high.includes('lava'))return await safetyHandleLava(next,upper,y,dx,dz);
+  if(dangerousBlock(low)||dangerousBlock(high)||dangerousBlock(top))throw new Error('تم رصد ماء أو بلوك خطر أمام النفق؛ الحماية منعت التقدم.');
+  if(low!=='minecraft:air'&&low!=='air'&&!tunnelSolidBlocks.has(low.replace(/^minecraft:/,'')))throw new Error('بلوك غير معروف أمام النفق؛ لن يتم كسره.');
+  if(high!=='minecraft:air'&&high!=='air'&&!tunnelSolidBlocks.has(high.replace(/^minecraft:/,'')))throw new Error('بلوك غير معروف في مساحة الرأس؛ لن يتم كسره.');
+  if(top!=='minecraft:air'&&top!=='air')throw new Error('مساحة الرأس فوق النفق غير كافية.');
+  if(!await safetyPick())throw new Error('لا توجد بيكاكس لفتح النفق.');
+  for(const pair of [[next,low],[upper,high]]){
+    if(pair[1]==='minecraft:air'||pair[1]==='air')continue;
+    await horizon.request('look-at block '+pair[0].join(' '),7000);
+    const b=await horizon.request('break '+pair[0].join(' ')+' --timeout 8',10000);
+    if(!b||b.ok!==true)throw new Error('Starling لم يؤكد إزالة بلوك النفق.');
+    const after=await readTunnelBlock(pair[0]);if(after!=='minecraft:air'&&after!=='air')throw new Error('لم يتم تفريغ ممر النفق بالكامل.');
+  }
+  if(!await autoSafetyCheck())return false;
+  await horizon.request('goto '+(next[0]+0.5)+' '+y+' '+(next[2]+0.5)+' --near 0.25 --timeout 10',13000);
+  const after=safetyVitals(await safetyState()).pos;if(!after||dist(after,p)<0.35)throw new Error('لم يتقدم اللاعب داخل النفق؛ لن يكرر نفس المقطع.');
+  tunnelVisited.add(key);oreJobLog('استكشاف تلقائي: تم فتح مقطع نفق جديد، وسيعاد البحث عن الخامات.');return true;
+};
+
 const safePathOreBlocks=new Set(['coal_ore','deepslate_coal_ore','iron_ore','deepslate_iron_ore','copper_ore','deepslate_copper_ore','gold_ore','deepslate_gold_ore','redstone_ore','deepslate_redstone_ore','lapis_ore','deepslate_lapis_ore','diamond_ore','deepslate_diamond_ore','emerald_ore','deepslate_emerald_ore','nether_quartz_ore','nether_gold_ore','ancient_debris']);
 const easeLookAtBlock=async(blockPos,knownPlayerPos,overSeconds)=>{
   let state;
@@ -1729,7 +1997,7 @@ const ranks={wooden:1,stone:2,copper:2,iron:3,diamond:4,netherite:5};
 try{const initial=await horizon.request('state',9000);if(String(initial.gamemode||initial.game_mode||'').toLowerCase()!=='survival')throw new Error('حوّل العالم إلى Survival قبل التعدين.');
 for(const task of ores){if(oreJob.cancel)break;const ore=task.ore,out='minecraft:'+ORE_OUTPUT_ITEMS[ore],wanted=task.quantity;let inv=await horizon.request('inventory',9000);const baseline=Number((inv.counts||{})[out]||0);oreJobLog('بدء '+ore+'؛ المطلوب '+wanted+' من '+out+'؛ الموجود '+baseline+'.');
 const tier=minTier(ore),pick=['netherite','diamond','iron','copper','stone','wooden'].find(t=>ranks[t]>=ranks[tier]&&Number((inv.counts||{})['minecraft:'+t+'_pickaxe']||0)>0);if(!pick){oreJobLog('تخطي '+ore+': لا توجد بيكاكس مناسبة '+tier+'.');continue;}await horizon.request('select minecraft:'+pick+'_pickaxe',9000);let failures=0,blocks=0;const rejectedTargets=new Set();
-while(!oreJob.cancel&&Number((inv.counts||{})[out]||0)-baseline<wanted&&blocks<1500){inv=await horizon.request('inventory',9000);const current=Number((inv.counts||{})[out]||0);if(current-baseline>=wanted)break;let found;try{found=await horizon.request('find-block minecraft:'+ore+' 32',12000);}catch(e){oreJobLog('تعذر البحث عن '+ore+': '+e.message);break;}const beforeState=await horizon.request('state',9000),from=beforeState.player&&beforeState.player.position;
+while(!oreJob.cancel&&Number((inv.counts||{})[out]||0)-baseline<wanted&&blocks<1500){if(!await autoSafetyCheck()){await safetyWait(850);continue;}inv=await horizon.request('inventory',9000);const current=Number((inv.counts||{})[out]||0);if(current-baseline>=wanted)break;let found;try{found=await horizon.request('find-block minecraft:'+ore+' 32',12000);}catch(e){oreJobLog('تعذر البحث عن '+ore+': '+e.message);break;}const beforeState=await horizon.request('state',9000),from=beforeState.player&&beforeState.player.position;
 if(!Array.isArray(from)||from.length!==3){oreJobLog('تعذر قراءة موقع اللاعب؛ إيقاف اختيار الطريق.');break;}
 const candidates=(Array.isArray(found.nearest)?found.nearest:[])
   .filter(v=>v&&Array.isArray(v.pos)&&v.pos.length===3)
@@ -1757,6 +2025,7 @@ for(const candidate of candidates.slice(0,5)){
       endDistance=dist(endPosition,candidate.pos);
     };
     try{
+      if(!await autoSafetyCheck()){rejectedTargets.add(candidate.pos.join(','));continue;}
       await horizon.request('goto '+candidate.pos[0]+' '+candidate.pos[1]+' '+candidate.pos[2]+' --near 1.0 --timeout 35',40000);
       await refreshOreDistance();
     }catch(e){
@@ -1826,7 +2095,7 @@ if(!pos){
   await exploreTunnel();
   continue;
 }
-if(oreJob.cancel)break;let broken;try{broken=await horizon.request('break '+pos[0]+' '+pos[1]+' '+pos[2]+' --timeout 10',13000);}catch(e){oreJobLog('فشل التكسير: '+e.message);rejectedTargets.add(pos.join(','));failures++;continue;}if(!broken||broken.ok!==true||broken.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد كسر الخام؛ تخطيه.');rejectedTargets.add(pos.join(','));failures++;continue;}blocks++;
+if(oreJob.cancel)break;if(!await autoSafetyCheck()){await safetyWait(850);continue;}let broken;try{broken=await horizon.request('break '+pos[0]+' '+pos[1]+' '+pos[2]+' --timeout 10',13000);}catch(e){oreJobLog('فشل التكسير: '+e.message);rejectedTargets.add(pos.join(','));failures++;continue;}if(!broken||broken.ok!==true||broken.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد كسر الخام؛ تخطيه.');rejectedTargets.add(pos.join(','));failures++;continue;}blocks++;
 const normalizeItem=value=>{
   if(typeof value==='string')return value.toLowerCase();
   if(!value||typeof value!=='object')return '';
