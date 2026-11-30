@@ -451,7 +451,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
       </section>
       <section class="automation-panel" id="automation-panel" hidden aria-label="الأوتوماتيكيات">
         <div class="automation-intro"><strong>جامع الخامات التلقائي</strong><span class="automation-note">حدد عدة خامات والكمية المطلوبة من كل خام، ثم ابدأ التعدين المتتابع.</span></div>
-        <div class="automation-note">يختار خامًا قريبًا عبر مسار Starling. يزيل فقط الحاجب المباشر القريب الذي يحدده Starling، بما فيه عروق الخامات، بعد فحصه واختيار بيكاكس مناسبة والتأكد من زواله. يرفض البلوكات الخطرة أو المجهولة. توجيه الكاميرا تدريجي؛ الحفر تحت الأرض والحماية من الوحوش واللافا مرحلة لاحقة.</div>
+        <div class="automation-note">يختار الخام الأقرب، يجرب الوصول إليه ثم نقاط الوقوف الأربع حوله. عند التعثر يفحص الحاجب المباشر الذي يحدده Starling فقط، ويزيله إذا كان آمنًا وقريبًا ومعه بيكاكس مناسبة. حركة النظر تدريجية؛ لا يحفر نفقًا عشوائيًا ولا يكسر بلوكات مجهولة.</div>
         <div class="automation-note" style="margin:12px 0 8px">الخامات المتاحة</div>
         <div class="ore-grid" id="ore-grid">
           <div class="ore-option"><input type="checkbox" id="ore-coal_ore" value="coal_ore"><img src="/assets/minecraft/rendered/coal_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-coal_ore">خام الفحم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
@@ -1562,12 +1562,35 @@ runControl(async()=>{
 const dist=(a,b)=>Math.hypot(Number(a[0])-Number(b[0]),Number(a[1])-Number(b[1]),Number(a[2])-Number(b[2]));
 const safePathBlocks=new Set(['grass_block','dirt','coarse_dirt','rooted_dirt','podzol','mycelium','stone','cobblestone','mossy_cobblestone','granite','diorite','andesite','deepslate','cobbled_deepslate','tuff','calcite','netherrack','end_stone']);
 const safePathOreBlocks=new Set(['coal_ore','deepslate_coal_ore','iron_ore','deepslate_iron_ore','copper_ore','deepslate_copper_ore','gold_ore','deepslate_gold_ore','redstone_ore','deepslate_redstone_ore','lapis_ore','deepslate_lapis_ore','diamond_ore','deepslate_diamond_ore','emerald_ore','deepslate_emerald_ore','nether_quartz_ore','nether_gold_ore','ancient_debris']);
+const easeLookAtBlock=async(blockPos,knownPlayerPos,overSeconds)=>{
+  let state;
+  try{state=await horizon.request('state',9000);}catch(_){state=null;}
+  const player=state&&state.player||{};
+  const currentPos=player.position||knownPlayerPos;
+  const yawRaw=player.yaw??player.rotation_yaw;
+  const pitchRaw=player.pitch??player.rotation_pitch;
+  const yaw=Number(yawRaw),pitch=Number(pitchRaw);
+  if(Array.isArray(currentPos)&&currentPos.length===3&&Number.isFinite(yaw)&&Number.isFinite(pitch)){
+    const dx=Number(blockPos[0])+0.5-Number(currentPos[0]);
+    const dy=Number(blockPos[1])+0.5-(Number(currentPos[1])+1.62);
+    const dz=Number(blockPos[2])+0.5-Number(currentPos[2]);
+    const targetYaw=Math.atan2(-dx,dz)*180/Math.PI;
+    const targetPitch=Math.max(-89,Math.min(89,-Math.atan2(dy,Math.hypot(dx,dz))*180/Math.PI));
+    const deltaYaw=((targetYaw-yaw+540)%360)-180;
+    const deltaPitch=targetPitch-pitch;
+    if(Number.isFinite(deltaYaw)&&Number.isFinite(deltaPitch)&&
+       (Math.abs(deltaYaw)>0.25||Math.abs(deltaPitch)>0.25)){
+      await horizon.request('turn '+deltaYaw.toFixed(2)+' '+deltaPitch.toFixed(2)+' --over '+overSeconds,9000);
+    }
+  }
+  return horizon.request('look-at block '+blockPos[0]+' '+blockPos[1]+' '+blockPos[2],9000);
+};
 const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
   let playerPos=initialPlayerPos;
   for(let attempt=0;attempt<=3;attempt++){
     if(oreJob.cancel)return false;
     try{
-      await horizon.request('look-at-block '+targetPos[0]+' '+targetPos[1]+' '+targetPos[2]+' --over 0.45',9000);
+      await easeLookAtBlock(targetPos,playerPos,0.45);
       return true;
     }catch(error){
       const message=String(error&&error.message||error);
@@ -1619,7 +1642,7 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
         catch(selectError){oreJobLog('تعذر اختيار بيكاكس مناسبة للحاجب '+blockerId+': '+selectError.message);return false;}
       }
       try{
-        await horizon.request('look-at-block '+blocker.join(' ')+' --over 0.30',9000);
+        await easeLookAtBlock(blocker,playerPos,0.30);
       }catch(aimError){
         oreJobLog('تعذر توجيه النظر إلى الحاجب '+blockerId+' بسلاسة؛ لن أكسره: '+aimError.message);
         return false;
@@ -1680,20 +1703,59 @@ for(const candidate of candidates.slice(0,5)){
   const startDistance=dist(candidateFrom,candidate.pos);
   let endPosition=candidateFrom,endDistance=startDistance;
   if(startDistance>4.5){
+    oreJobLog('تقييم أقرب خام عند '+candidate.pos.join(',')+'؛ المسافة '+startDistance.toFixed(1)+' بلوك.');
+    const refreshOreDistance=async()=>{
+      const fresh=await horizon.request('state',9000);
+      const p=fresh&&fresh.player&&fresh.player.position;
+      if(!Array.isArray(p)||p.length!==3||!p.every(value=>Number.isFinite(Number(value))))throw new Error('تعذر قراءة موقع اللاعب بعد محاولة المسار.');
+      endPosition=p.map(Number);
+      endDistance=dist(endPosition,candidate.pos);
+    };
     try{
-      oreJobLog('تقييم أقرب خام عند '+candidate.pos.join(',')+'؛ المسافة '+startDistance.toFixed(1)+' بلوك.');
-      await horizon.request('goto '+candidate.pos[0]+' '+candidate.pos[1]+' '+candidate.pos[2]+' --near 1.5 --timeout 45',50000);
+      await horizon.request('goto '+candidate.pos[0]+' '+candidate.pos[1]+' '+candidate.pos[2]+' --near 1.0 --timeout 35',40000);
+      await refreshOreDistance();
     }catch(e){
-      oreJobLog('المسار العادي لم يصل إلى الهدف '+candidate.pos.join(',')+'؛ تجربة الخام التالي دون تكسير عوائق: '+e.message);
-      continue;
+      oreJobLog('المسار المباشر لم يصل للخام: '+e.message+'؛ فحص الحاجب المباشر وتجربة مداخل قريبة.');
+      try{await refreshOreDistance();}catch(stateError){oreJobLog(stateError.message);break;}
+      if(oreJob.cancel)break;
+      let clearedDirectBlockers=false;
+      try{clearedDirectBlockers=await aimAtVisibleOre(candidate.pos,endPosition,pick,inv);}
+      catch(aimError){oreJobLog('تعذر فحص الحاجب المباشر: '+aimError.message);}
+      if(oreJob.cancel)break;
+      try{await refreshOreDistance();}catch(_){}
+      if(clearedDirectBlockers&&endDistance>4.5){
+        try{
+          oreJobLog('تمت إزالة الحواجب المباشرة المؤكدة؛ إعادة تجربة المسار.');
+          await horizon.request('goto '+candidate.pos[0]+' '+candidate.pos[1]+' '+candidate.pos[2]+' --near 1.0 --timeout 35',40000);
+          await refreshOreDistance();
+        }catch(retryError){
+          oreJobLog('ما زال المسار المباشر غير متاح: '+retryError.message);
+          try{await refreshOreDistance();}catch(_){}
+        }
+      }
     }
     if(oreJob.cancel)break;
-    const afterMove=await horizon.request('state',9000);
-    endPosition=afterMove.player&&afterMove.player.position;
-    if(!Array.isArray(endPosition)||endPosition.length!==3){oreJobLog('تعذر التحقق من موقع اللاعب بعد الحركة.');break;}
-    endDistance=dist(endPosition,candidate.pos);
-    if(endDistance>=startDistance-0.2){
-      oreJobLog('المسار لم يقرّب اللاعب من هذا الخام؛ تم رفض الهدف وتجربة التالي.');
+    if(endDistance>4.5){
+      const approaches=[
+        [candidate.pos[0]+1,candidate.pos[1],candidate.pos[2]],
+        [candidate.pos[0]-1,candidate.pos[1],candidate.pos[2]],
+        [candidate.pos[0],candidate.pos[1],candidate.pos[2]+1],
+        [candidate.pos[0],candidate.pos[1],candidate.pos[2]-1]
+      ].sort((a,b)=>dist(endPosition,a)-dist(endPosition,b));
+      for(const approach of approaches){
+        if(oreJob.cancel||endDistance<=4.5)break;
+        try{
+          oreJobLog('تجربة نقطة وقوف بجانب الخام عند '+approach.join(',')+'.');
+          await horizon.request('goto '+approach[0]+' '+approach[1]+' '+approach[2]+' --near 0.8 --timeout 24',29000);
+          await refreshOreDistance();
+        }catch(approachError){
+          oreJobLog('نقطة الوقوف '+approach.join(',')+' غير قابلة للوصول: '+approachError.message);
+          try{await refreshOreDistance();}catch(_){}
+        }
+      }
+    }
+    if(endDistance>=startDistance-0.2&&endDistance>4.5){
+      oreJobLog('لم يتحقق تقدم آمن نحو الخام بعد تجربة المسار المباشر ونقاط الوقوف الأربع؛ تخطي الهدف دون تكسير عشوائي.');
       continue;
     }
   }
