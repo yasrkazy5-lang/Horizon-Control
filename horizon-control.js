@@ -1578,7 +1578,7 @@ const safetyGuardian={
   enabled:true,running:false,intervening:false,dangerActive:false,connected:false,nextAttemptAt:0,simulationSupported:null,
   phase:'starting',detail:'الحماية تعمل تلقائيًا وتنتظر Starling',lastCheckAt:null,lastActionAt:null,
   lastError:null,lastHealth:null,lastHurt:0,lastMessage:'',lastMessageAt:0,interventionSeq:0,
-  lines:[],lastThreat:null
+  lines:[],lastThreat:null,lastAttackAt:0,lastWeapon:null,keepShieldUp:false,nextGearCheckAt:0,loadoutReady:false
 };
 const guardLog=message=>{
   const now=Date.now(),text=String(message||'');
@@ -1612,10 +1612,12 @@ const guardVitals=state=>{
   const velocity=p.velocity;
   const vel=Array.isArray(velocity)?velocity.slice(0,3).map(Number):null;
   const hp=Number(p.health??p.hp),food=Number(p.food??p.food_level),air=Number(p.air),hurt=Number(p.hurt_time??p.hurtTime);
+  const shieldCooldown=Number(p.shield_cooldown??p.shieldCooldown??0);
   return {player:p,pos:pos&&pos.length===3&&pos.every(Number.isFinite)?pos:null,
     velocity:vel&&vel.length===3&&vel.every(Number.isFinite)?vel:null,
     hp:Number.isFinite(hp)?hp:null,food:Number.isFinite(food)?food:null,
-    air:Number.isFinite(air)?air:null,hurt:Number.isFinite(hurt)?hurt:0};
+    air:Number.isFinite(air)?air:null,hurt:Number.isFinite(hurt)?hurt:0,
+    shieldCooldown:Number.isFinite(shieldCooldown)?shieldCooldown:0};
 };
 const guardEntityRows=raw=>{
   const value=guardUnwrap(raw);
@@ -1745,8 +1747,48 @@ const guardReadHazards=async(pos)=>{
   return rows.map(row=>Array.isArray(row)&&row.length>=4?({pos:[Number(row[0]),Number(row[1]),Number(row[2])],id:String(row[3]||'').toLowerCase().split('[')[0]}):null)
     .filter(row=>row&&row.pos.every(Number.isFinite)&&row.id);
 };
-const guardReleaseShield=async()=>{try{await horizon.request('mouse right up',4000);}catch(_){}};
-const guardRaiseShield=async()=>{try{await horizon.request('mouse right down',4000);return true;}catch(_){return false;}};
+const guardShieldUse=state=>{
+  const using=state&&state.using;
+  return using&&Number(using.slot)===40?Math.max(0,Number(using.ticks)||0):0;
+};
+const guardReleaseShield=async()=>{
+  try{await horizon.request('mouse right up',3000);}catch(_){}
+  safetyGuardian.keepShieldUp=false;
+};
+const guardRaiseShield=async()=>{
+  let state;
+  try{state=await guardState();}catch(_){return false;}
+  let vitals=guardVitals(state),ticks=guardShieldUse(state);
+  if(vitals.shieldCooldown<=0&&state.using&&Number(state.using.slot)===40&&ticks>=5)return true;
+  if(vitals.shieldCooldown>0){
+    try{await horizon.request('mouse right up',2500);}catch(_){}
+    await guardDelay(Math.min(850,vitals.shieldCooldown*50+70));
+  }
+  try{
+    state=await guardState();vitals=guardVitals(state);ticks=guardShieldUse(state);
+    if(vitals.shieldCooldown<=0&&state.using&&Number(state.using.slot)===40&&ticks>=5)return true;
+    if(!state.using||Number(state.using.slot)!==40){
+      await horizon.request('mouse right up',2500);
+      await horizon.request('mouse right down',2500);
+    }
+  }catch(_){return false;}
+  const deadline=Date.now()+900;
+  let cooldownRetried=false;
+  while(Date.now()<deadline){
+    await guardDelay(45);
+    try{state=await guardState();}catch(_){continue;}
+    vitals=guardVitals(state);ticks=guardShieldUse(state);
+    if(vitals.shieldCooldown<=0&&state.using&&Number(state.using.slot)===40&&ticks>=5)return true;
+    if(vitals.shieldCooldown>0&&!cooldownRetried){
+      cooldownRetried=true;
+      try{await horizon.request('mouse right up',2500);}catch(_){}
+      await guardDelay(Math.min(650,vitals.shieldCooldown*50+60));
+      try{await horizon.request('mouse right down',2500);}catch(_){}
+    }
+  }
+  guardLog('الشيلد لم يصل لحالة الصد الفعلية: تحقق من اليد الثانية أو مهلة تعطيل الشيلد.');
+  return false;
+};
 const guardStopCurrent=async(state)=>{
   if(state&&state.busy){
     try{await horizon.request('stop',5000);guardLog('أوقف الحارس حركة '+state.busy+' مؤقتًا لحماية اللاعب.');return true;}catch(error){guardLog('تعذر إيقاف الأمر الجاري: '+error.message);return false;}
@@ -1881,35 +1923,112 @@ const guardHandleDrowning=async(state)=>{
   }catch(_){}
   return false;
 };
-const guardHandleCreeper=async(creeper,state)=>{
-  const shield=await guardEnsureShield();
-  await guardBestSword();
-  await guardLookAt(creeper);
-  guardLog(shield?'كريبر قريب: الشيلد في اليد الثانية، صدّ وانسحاب بدون مهاجمة الكريبر.':'كريبر قريب ولا يوجد شيلد؛ انسحاب مباشر ومحاولة بناء ساتر.');
-  if(shield)await guardRaiseShield();
-  let last=guardDistance(guardVitals(state).pos,creeper.pos);
-  for(let i=0;i<5;i++){
-    try{await horizon.request('move back 0.7 --sprint',5000);}catch(_){}
-    await guardDelay(160);
-    const [nextState,rows]=await Promise.all([guardState(),guardEntities()]);
-    const p=guardVitals(nextState).pos;
-    const current=rows.filter(e=>e.type.includes('creeper')).sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos))[0];
-    if(!current){await guardReleaseShield();guardLog('اختفى الكريبر من الرصد؛ انتهى إجراء الهروب.');return true;}
-    const d=guardDistance(p,current.pos);
-    if(d>9){await guardReleaseShield();guardLog('ابتعد الكريبر عن نطاق الخطر؛ يمكن استئناف العمل.');return true;}
-    if(d<=4||d<=last+0.1){
-      await guardReleaseShield();
-      try{await guardBuildShelter(nextState,current);}catch(_){}
-      if(shield)await guardRaiseShield();
-      try{await horizon.request(i%2?'move right 0.35 --sprint':'move left 0.35 --sprint',4500);}catch(_){}
-    }
-    last=d;
+const guardRawKey=async(key,action)=>{
+  await horizon.request('key '+key+' '+action,2500);
+};
+const guardSprintBurst=async(milliseconds,jump)=>{
+  let sprint=false,forward=false,space=false;
+  try{
+    await guardRawKey('ctrl','down');sprint=true;
+    await guardRawKey('w','down');forward=true;
+    if(jump){await guardRawKey('space','down');space=true;}
+    await guardDelay(milliseconds);
+  }finally{
+    if(space)try{await guardRawKey('space','up');}catch(_){}
+    if(forward)try{await guardRawKey('w','up');}catch(_){}
+    if(sprint)try{await guardRawKey('ctrl','up');}catch(_){}
   }
+};
+const guardFaceYaw=async(yaw,pitch)=>{
+  if(!Number.isFinite(yaw))return false;
+  try{await horizon.request('look '+yaw.toFixed(2)+' '+Math.max(-20,Math.min(20,Number(pitch)||0)).toFixed(2),2500);return true;}
+  catch(_){return false;}
+};
+const guardClosestCreeper=(rows,p)=>rows.filter(e=>e.type.includes('creeper'))
+  .sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos))[0]||null;
+const guardBuildCreeperBarrier=async(state,creeper,hotbarOnly)=>{
+  const p=guardVitals(state).pos;if(!p||!creeper||!creeper.pos)return false;
+  const vx=creeper.pos[0]-p[0],vz=creeper.pos[2]-p[2];
+  let dx=0,dz=0;
+  if(Math.abs(vx)>=Math.abs(vz))dx=vx>=0?1:-1;else dz=vz>=0?1:-1;
+  const inv=await guardInventory();
+  let block='';
+  const choices=['cobblestone','dirt','netherrack','cobbled_deepslate','stone','andesite','granite','tuff'];
+  for(const name of choices){
+    const entry=guardSlotOf(inv,name);
+    if(entry&&(!hotbarOnly||entry.kind==='hot')){block=name;if(entry.kind==='hot')await horizon.request('select '+(entry.slot+1),2500);else if(!hotbarOnly&&await guardEnsureHotbar(name))block=name;else block='';break;}
+  }
+  if(!block)return false;
+  const x=Math.floor(p[0]),y=Math.floor(p[1]),z=Math.floor(p[2]);
+  const low=[x+dx,y,z+dz],high=[x+dx,y+1,z+dz],floor=[x+dx,y-1,z+dz];
+  try{
+    const [a,b,f]=await Promise.all([guardBlockAt(low),guardBlockAt(high),guardBlockAt(floor)]);
+    const air=id=>id==='air'||id==='minecraft:air';
+    const hazardous=id=>/lava|water|fire|magma|cactus|powder_snow|void|sand|gravel|tnt/i.test(id);
+    if(!a.loaded||!b.loaded||!f.loaded||hazardous(f.id)||!f.id||air(f.id))return false;
+    if(!air(a.id)&&!hazardous(a.id)&&!air(b.id)&&!hazardous(b.id))return true;
+    if(air(a.id)&&!await guardPlaceBlock(low,block))return false;
+    const top=await guardBlockAt(low);
+    if(!top.loaded||top.id!=='minecraft:'+block&&top.id!==block)return false;
+    if(air(b.id)&&!await guardPlaceBlock(high,block))return false;
+    const verified=await guardBlockAt(high);
+    return verified.loaded&&(verified.id==='minecraft:'+block||verified.id===block);
+  }catch(_){return false;}
+};
+const guardHandleCreeper=async(creeper,state)=>{
+  safetyGuardian.keepShieldUp=false;
   await guardReleaseShield();
+  let current=creeper,currentState=state,escaped=false,previousDistance=guardDistance(guardVitals(state).pos,creeper.pos);
+  guardLog('كريبر: أولوية الهروب الفوري؛ لا تبديل أدوات ولا بناء أثناء مهلة الانفجار.');
+  for(let attempt=0;attempt<5;attempt++){
+    const p=guardVitals(currentState).pos;
+    if(!p||!current||!current.pos)break;
+    const distance=guardDistance(p,current.pos);
+    if(distance>10.5){escaped=true;break;}
+    const awayX=p[0]-current.pos[0],awayZ=p[2]-current.pos[2];
+    const baseYaw=Math.atan2(-awayX,awayZ)*180/Math.PI;
+    const duration=distance<=4.5?1100:distance<=7.5?850:650;
+    let improved=false;
+    for(const angle of [0,-45,45,-90,90]){
+      await guardFaceYaw(baseYaw+angle,0);
+      try{await guardSprintBurst(angle===0?duration:650,true);}catch(error){guardLog('تعذر تنفيذ اندفاع الهروب: '+error.message);}
+      const [nextState,rows]=await Promise.all([guardState(),guardEntities()]);
+      const nextPos=guardVitals(nextState).pos;
+      const next=guardClosestCreeper(rows,nextPos);
+      if(!next){currentState=nextState;current=null;escaped=true;break;}
+      const nextDistance=guardDistance(nextPos,next.pos);
+      currentState=nextState;current=next;
+      if(nextDistance>10.5){escaped=true;break;}
+      if(nextDistance>distance+0.45&&nextDistance>previousDistance+0.25){improved=true;previousDistance=nextDistance;break;}
+    }
+    if(escaped)break;
+    if(!improved){
+      const latest=guardVitals(currentState).pos;
+      const d=latest&&current?guardDistance(latest,current.pos):Infinity;
+      if(d<=5.5){
+        const barrier=await guardBuildCreeperBarrier(currentState,current,true);
+        if(barrier)guardLog('الحارس وضع حاجزًا طارئًا بين اللاعب والكريبر بعد تعذر الاندفاع.');
+      }
+    }
+    previousDistance=guardDistance(guardVitals(currentState).pos,current&&current.pos);
+  }
   const finalState=await guardState(),finalRows=await guardEntities(),finalPos=guardVitals(finalState).pos;
-  const still=finalRows.filter(e=>e.type.includes('creeper')).sort((a,b)=>guardDistance(finalPos,a.pos)-guardDistance(finalPos,b.pos))[0];
-  if(!still||guardDistance(finalPos,still.pos)>9){guardLog('تم إبعاد الكريبر خارج نطاق الخطر.');return true;}
-  guardLog('الكريبر ما زال قريبًا؛ سيواصل الحارس المراقبة ويمنع استئناف التعدين الآن.');
+  const still=guardClosestCreeper(finalRows,finalPos);
+  const finalDistance=still?guardDistance(finalPos,still.pos):Infinity;
+  if(!still||finalDistance>10.5){
+    const barrier=still?await guardBuildCreeperBarrier(finalState,still,false):false;
+    if(barrier)guardLog('بنى الحارس حاجزًا بعد إبعاد الكريبر لمسافة آمنة.');
+    await guardReleaseShield();
+    guardLog('تم إخراج الكريبر من نطاق الانفجار؛ لن يطارده الحارس.');
+    return true;
+  }
+  const inv=await guardInventory();
+  if(guardItemId(inv&&(inv.offhand||inv.off_hand))==='shield'){
+    await guardLookAt(still);
+    const blocked=await guardRaiseShield();
+    if(blocked){safetyGuardian.keepShieldUp=true;guardLog('تعذر الابتعاد الكامل؛ الشيلد الآن موجه نحو الكريبر ومرفوع بعد مهلة تفعيل الصد.');}
+  }
+  guardLog('الكريبر ما زال قريبًا؛ لم يستأنف الحارس التعدين، ويواصل الدفاع والهروب.');
   return false;
 };
 
