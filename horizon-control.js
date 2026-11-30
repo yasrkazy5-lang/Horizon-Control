@@ -1763,6 +1763,13 @@ const guardPlaceBlock=async(pos,item)=>{
   const after=await guardBlockAt(pos);
   return after.loaded&&(after.id==='minecraft:'+item||after.id===item);
 };
+const guardTrySealLava=async(pos,item)=>{
+  const before=await guardBlockAt(pos);
+  if(!before.loaded||!before.id.includes('lava'))return false;
+  try{await horizon.request('place '+pos.join(' ')+' --item minecraft:'+item,8500);await guardDelay(220);}catch(_){return false;}
+  const after=await guardBlockAt(pos);
+  return after.loaded&&(after.id==='minecraft:'+item||after.id===item);
+};
 const guardBuildShelter=async(state,threat)=>{
   const vitals=guardVitals(state),p=vitals.pos;
   if(!p)return false;
@@ -1818,6 +1825,24 @@ const guardFindEscape=async(state,hazards)=>{
 };
 const guardEscapeLava=async(state,hazards)=>{
   const vitals=guardVitals(state),p=vitals.pos;if(!p)return false;
+  const x=Math.floor(p[0]),y=Math.floor(p[1]),z=Math.floor(p[2]);
+  const direct=hazards.some(h=>h.id.includes('lava')&&h.pos[0]===x&&h.pos[2]===z&&h.pos[1]>=y-1&&h.pos[1]<=y+1);
+  if(!direct){
+    const near=hazards.filter(h=>h.id.includes('lava')&&guardDistance(p,[h.pos[0]+0.5,h.pos[1]+0.5,h.pos[2]+0.5])<=2.5)
+      .sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos));
+    if(near.length){
+      const block=await guardBestBlock();
+      if(block){
+        for(const lava of near){
+          if(lava.pos[0]===x&&lava.pos[2]===z)continue;
+          if(await guardTrySealLava(lava.pos,block)){
+            guardLog('سد الحارس مجرى لافا قريبًا ببلوك '+block+' بعد التأكد من تغيّر البلوك.');
+            break;
+          }
+        }
+      }
+    }
+  }
   guardLog('خطر لافا قريب من اللاعب؛ البحث عن خانة قدم ورأس جافتين فوق أرض صلبة.');
   if(await guardFindEscape(state,hazards)){guardLog('انتقل اللاعب إلى أرض آمنة بعيدًا عن اللافا.');return true;}
   const nearest=hazards.slice().sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos))[0];
@@ -1965,6 +1990,18 @@ const guardHandleLowHealth=async(state,threat)=>{
   const after=guardVitals(await guardState());
   return after.hp!=null&&after.hp>10;
 };
+const guardHandleAmbush=async(state,decision)=>{
+  const shield=await guardEnsureShield();
+  await guardBestSword();
+  if(decision.threat)await guardLookAt(decision.threat);
+  if(shield)await guardRaiseShield();
+  const built=await guardBuildShelter(state,decision.threat);
+  await guardReleaseShield();
+  const rows=await guardEntities(),p=guardVitals(await guardState()).pos;
+  const remaining=rows.filter(e=>decision.mobs.some(m=>m.id===e.id)&&guardDistance(p,e.pos)<=8);
+  guardLog(built?'تجمع أكثر من عدو حول اللاعب؛ بنى الحارس ساترًا ثلاثي الجهات.':'تجمع أعداء قريب؛ لم يجد الحارس مواضع بناء آمنة، وسيواصل الابتعاد.');
+  return remaining.length===0;
+};
 const guardEvaluate=async(state,entities,hazards)=>{
   const v=guardVitals(state),p=v.pos;
   const hostileNames=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','witch','blaze','guardian','magma_cube','slime','ravager','hoglin','zoglin','wither_skeleton','breeze'];
@@ -1988,6 +2025,8 @@ const guardEvaluate=async(state,entities,hazards)=>{
   if(avoid&&guardDistance(p,avoid.pos)<=7)return {kind:'avoid',threat:avoid,mobs,creeper,nearest,v};
   const melee=mobs.find(e=>!['skeleton','stray','bogged','pillager','warden','enderman','wither','ender_dragon','ghast'].some(n=>e.type.includes(n)));
   if(melee&&guardDistance(p,melee.pos)<=5.5)return {kind:'melee',threat:melee,mobs,creeper,nearest,v};
+  const cluster=mobs.filter(e=>guardDistance(p,e.pos)<=8);
+  if(cluster.length>=2)return {kind:'ambush',threat:cluster[0],mobs:cluster,creeper,nearest,v};
   if(v.food!=null&&v.food<=5)return {kind:'food',threat:null,mobs,creeper,nearest,v};
   if(hazards.some(h=>h.id.includes('lava')&&guardDistance([x+0.5,y,z+0.5],[h.pos[0]+0.5,h.pos[1]+0.5,h.pos[2]+0.5])<=1.8))
     return {kind:'near-lava',threat:null,mobs,creeper,nearest,v};
@@ -2019,6 +2058,8 @@ const guardRunAction=async(state,decision,hazards)=>{
       guardLog('مخلوق عالي الخطورة ('+decision.threat.type+')؛ تجنّب الاشتباك والابتعاد عنه.');
     }else if(decision.kind==='melee'){
       safe=await guardHandleMelee(decision.threat,state);
+    }else if(decision.kind==='ambush'){
+      safe=await guardHandleAmbush(state,decision);
     }else if(decision.kind==='food'){
       const food=await guardBestFood(decision.v.hp,decision.v.food);
       if(food){
@@ -2076,6 +2117,7 @@ const guardTick=async()=>{
     try{hazards=await guardReadHazards(v.pos);}catch(_){}
     const decision=await guardEvaluate(state,entities,hazards);
     if(decision.kind==='safe'){
+      safetyGuardian.nextAttemptAt=0;
       safetyGuardian.dangerActive=false;safetyGuardian.phase='active';
       safetyGuardian.detail='الحارس يراقب اللاعب حتى أثناء التوقف — لا يوجد خطر قريب.';
       return {safe:true,decision:'safe'};
