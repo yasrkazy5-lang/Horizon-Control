@@ -2037,9 +2037,8 @@ const guardFightTarget=async(mob,state,mode)=>{
     }
     if(v.hp!=null&&v.hp<=6.5){
       await guardReleaseShield();
-      try{await guardBuildShelter(stateNow,target);}catch(_){}
-      guardLog('الصحة أصبحت حرجة أثناء القتال؛ أُلغي الاشتباك وتحول الحارس إلى الانسحاب.');
-      return false;
+      guardLog('الصحة أصبحت حرجة أثناء القتال؛ إلغاء الضرب والتحول فورًا إلى الانسحاب والطعام.');
+      return await guardHandleLowHealth(stateNow,target,[]);
     }
     if(guardDistance(v.pos,target.pos)>3.0){
       if(shield)await guardRaiseShield();
@@ -2856,8 +2855,10 @@ for(const candidate of candidates.slice(0,12)){
       try{await refreshOreDistance();}catch(_){}
       if(clearedDirectBlockers&&endDistance>4.5){
         try{
+          if(!await autoSafetyCheck())continue;
           oreJobLog('تمت إزالة الحواجب المباشرة المؤكدة؛ إعادة تجربة المسار.');
           await horizon.request('goto '+candidate.pos[0]+' '+candidate.pos[1]+' '+candidate.pos[2]+' --near 1.0 --timeout 35',40000);
+          if(safetyGuardian.intervening||safetyGuardian.dangerActive)continue;
           await refreshOreDistance();
         }catch(retryError){
           oreJobLog('ما زال المسار المباشر غير متاح: '+retryError.message);
@@ -2878,12 +2879,15 @@ for(const candidate of candidates.slice(0,12)){
         [candidate.pos[0],candidate.pos[1]+1,candidate.pos[2]-1]
       ].sort((a,b)=>dist(endPosition,a)-dist(endPosition,b));
       for(const approach of approaches){
-        if(oreJob.cancel||endDistance<=4.5)break;
+        if(oreJob.cancel||endDistance<=4.5||safetyGuardian.intervening||safetyGuardian.dangerActive)break;
+        if(!await autoSafetyCheck())break;
         try{
           oreJobLog('تجربة نقطة وقوف بجانب الخام عند '+approach.join(',')+'.');
           await horizon.request('goto '+approach[0]+' '+approach[1]+' '+approach[2]+' --near 0.8 --timeout 24',29000);
+          if(safetyGuardian.intervening||safetyGuardian.dangerActive)break;
           await refreshOreDistance();
         }catch(approachError){
+          if(safetyGuardian.intervening||safetyGuardian.dangerActive)break;
           oreJobLog('نقطة الوقوف '+approach.join(',')+' غير قابلة للوصول: '+approachError.message);
           try{await refreshOreDistance();}catch(_){}
         }
