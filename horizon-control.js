@@ -1672,7 +1672,40 @@ try{const initial=await horizon.request('state',9000);if(String(initial.gamemode
 for(const task of ores){if(oreJob.cancel)break;const ore=task.ore,out='minecraft:'+ORE_OUTPUT_ITEMS[ore],wanted=task.quantity;let inv=await horizon.request('inventory',9000);const baseline=Number((inv.counts||{})[out]||0);oreJobLog('بدء '+ore+'؛ المطلوب '+wanted+' من '+out+'؛ الموجود '+baseline+'.');
 const tier=minTier(ore),pick=['netherite','diamond','iron','copper','stone','wooden'].find(t=>ranks[t]>=ranks[tier]&&Number((inv.counts||{})['minecraft:'+t+'_pickaxe']||0)>0);if(!pick){oreJobLog('تخطي '+ore+': لا توجد بيكاكس مناسبة '+tier+'.');continue;}await horizon.request('select minecraft:'+pick+'_pickaxe',9000);let failures=0,blocks=0;
 while(!oreJob.cancel&&Number((inv.counts||{})[out]||0)-baseline<wanted&&failures<3&&blocks<150){inv=await horizon.request('inventory',9000);const current=Number((inv.counts||{})[out]||0);if(current-baseline>=wanted)break;let found;try{found=await horizon.request('find-block minecraft:'+ore+' 32',12000);}catch(e){oreJobLog('تعذر البحث عن '+ore+': '+e.message);break;}const near=found&&Array.isArray(found.nearest)?found.nearest[0]:null;if(!near||!Array.isArray(near.pos)||near.pos.length!==3){oreJobLog('لا توجد خامات '+ore+' أخرى ضمن الكتل المحمّلة.');break;}const pos=near.pos.map(Number),range=Number(near.distance);if(!pos.every(Number.isFinite)||!Number.isFinite(range)||range>32){oreJobLog('إحداثيات أو مسافة الخام غير صالحة.');break;}
-const beforeState=await horizon.request('state',9000),from=beforeState.player&&beforeState.player.position;if(!Array.isArray(from)||from.length!==3){oreJobLog('تعذر قراءة موقع اللاعب.');break;}const d0=dist(from,pos);let to=from,d1=d0;if(d0>4.5){try{await horizon.request('goto '+pos[0]+' '+pos[1]+' '+pos[2]+' --near 1.0 --timeout 45',50000);}catch(e){oreJobLog('تعذر الوصول إلى '+ore+'؛ تخطي الهدف دون حفر: '+e.message);failures++;continue;}if(oreJob.cancel)break;const moved=await horizon.request('state',9000);to=moved.player&&moved.player.position;if(!Array.isArray(to)||to.length!==3){oreJobLog('تعذر التحقق من موقع اللاعب.');break;}d1=dist(to,pos);if(d1>=d0-0.2){oreJobLog('الحركة لم تقرّب اللاعب؛ تخطي الخام.');failures++;continue;}}else{oreJobLog('اللاعب قريب من '+ore+'؛ تخطي الحركة والمسافة '+d0.toFixed(2)+' بلوك.');}if(d1>4.5){oreJobLog('الخام غير قابل للوصول دون حفر؛ تخطيه حاليًا.');failures++;continue;}
+const beforeState=await horizon.request('state',9000),from=beforeState.player&&beforeState.player.position;if(!Array.isArray(from)||from.length!==3){oreJobLog('تعذر قراءة موقع اللاعب.');break;}const d0=dist(from,pos);let to=from,d1=d0;
+if(d0>1.25&&d0<=16){
+const safePathBlocks=new Set(['stone','deepslate','cobblestone','cobbled_deepslate','granite','diorite','andesite','tuff','calcite','dirt','coarse_dirt','rooted_dirt','grass_block','podzol','mycelium','clay','netherrack','blackstone','basalt','end_stone','sandstone','red_sandstone','stone_bricks','mossy_cobblestone','oak_planks','spruce_planks','birch_planks','jungle_planks','acacia_planks','dark_oak_planks','mangrove_planks','cherry_planks','bamboo_planks','crimson_planks','warped_planks','oak_log','spruce_log','birch_log','jungle_log','acacia_log','dark_oak_log','mangrove_log','cherry_log','crimson_stem','warped_stem']);
+const seenPath=new Set();let pathBlocked=false,pathCleared=0;
+for(const height of [0.35,1.25]){
+const start=[Number(from[0]),Number(from[1])+height,Number(from[2])],end=[pos[0]+0.5,pos[1]+0.5,pos[2]+0.5],steps=Math.max(2,Math.ceil(d0*2));
+for(let si=1;si<steps;si++){
+if(oreJob.cancel)break;
+const t=si/steps,p=[0,1,2].map(axis=>Math.floor(start[axis]+(end[axis]-start[axis])*t)),key=p.join(',');
+if(seenPath.has(key)||(p[0]===pos[0]&&p[1]===pos[1]&&p[2]===pos[2]))continue;
+seenPath.add(key);
+if(dist(from,[p[0]+0.5,p[1]+0.5,p[2]+0.5])<1.25)continue;
+let raw;try{raw=await horizon.request('block '+p[0]+' '+p[1]+' '+p[2],7000);}catch(e){oreJobLog('تعذر فحص عائق الطريق؛ إيقاف الحفر الآلي: '+e.message);pathBlocked=true;break;}
+const rawId=String(raw&&(raw.block||raw.state)||'').replace(/^minecraft:/,'');
+if(raw&&raw.loaded===false){oreJobLog('بلوك الطريق غير محمّل؛ لن يتم تكسيره.');pathBlocked=true;break;}
+if(!rawId||['air','cave_air','void_air'].includes(rawId))continue;
+const isOre=INSPECTABLE_ORES.has(rawId);
+if(!isOre&&!safePathBlocks.has(rawId)){oreJobLog('عائق غير مصنّف آمن ('+rawId+') عند '+p.join(',')+'؛ تم إيقاف المحاولة دون تكسيره.');pathBlocked=true;break;}
+if(pathCleared>=6){oreJobLog('تم بلوغ حد 6 عوائق في محاولة واحدة؛ أوقفنا الحفر للمراجعة.');pathBlocked=true;break;}
+try{
+await horizon.request('look-at block '+p[0]+' '+p[1]+' '+p[2],8000);
+const cleared=await horizon.request('break '+p[0]+' '+p[1]+' '+p[2]+' --timeout 8',11000);
+if(!cleared||cleared.ok!==true||cleared.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد إزالة العائق '+rawId+'؛ إيقاف المحاولة.');pathBlocked=true;break;}
+const verify=await horizon.request('block '+p[0]+' '+p[1]+' '+p[2],7000);
+const verifyId=String(verify&&(verify.block||verify.state)||'').replace(/^minecraft:/,'');
+if(!['air','cave_air','void_air'].includes(verifyId)){oreJobLog('العائق ما زال موجودًا بعد محاولة التكسير؛ إيقاف المحاولة.');pathBlocked=true;break;}
+pathCleared++;oreJobLog('أُزيل عائق آمن '+rawId+' عند '+p.join(',')+'.');
+}catch(e){oreJobLog('فشل إزالة عائق الطريق: '+e.message);pathBlocked=true;break;}
+}
+if(pathBlocked||oreJob.cancel)break;
+}
+if(pathBlocked){failures++;continue;}
+if(pathCleared)oreJobLog('تمت إزالة '+pathCleared+' عوائق آمنة في مسار '+ore+'. إعادة محاولة الوصول الآن.');
+}if(d0>4.5){try{await horizon.request('goto '+pos[0]+' '+pos[1]+' '+pos[2]+' --near 1.0 --timeout 45',50000);}catch(e){oreJobLog('تعذر الوصول إلى '+ore+'؛ تخطي الهدف دون حفر: '+e.message);failures++;continue;}if(oreJob.cancel)break;const moved=await horizon.request('state',9000);to=moved.player&&moved.player.position;if(!Array.isArray(to)||to.length!==3){oreJobLog('تعذر التحقق من موقع اللاعب.');break;}d1=dist(to,pos);if(d1>=d0-0.2){oreJobLog('الحركة لم تقرّب اللاعب؛ تخطي الخام.');failures++;continue;}}else{oreJobLog('اللاعب قريب من '+ore+'؛ تخطي الحركة والمسافة '+d0.toFixed(2)+' بلوك.');}if(d1>4.5){oreJobLog('الخام غير قابل للوصول دون حفر؛ تخطيه حاليًا.');failures++;continue;}
 await horizon.request('look-at block '+pos[0]+' '+pos[1]+' '+pos[2],9000);if(oreJob.cancel)break;let broken;try{broken=await horizon.request('break '+pos[0]+' '+pos[1]+' '+pos[2]+' --timeout 10',13000);}catch(e){oreJobLog('فشل التكسير: '+e.message);failures++;continue;}if(!broken||broken.ok!==true||broken.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد كسر الخام؛ تخطيه.');failures++;continue;}blocks++;
 let after=await horizon.request('inventory',9000),gained=Number((after.counts||{})[out]||0)-current;if(gained<=0){const drops=(Array.isArray(broken.on_ground)?broken.on_ground:[]).filter(d=>d.item===out&&Array.isArray(d.pos)&&d.pos.length===3);for(const drop of drops.slice(0,5)){if(oreJob.cancel)break;const p=drop.pos.map(Number);if(p.every(Number.isFinite)){try{await horizon.request('goto '+p[0]+' '+p[1]+' '+p[2]+' --near 0.8 --timeout 12',14000);}catch(_){}}}after=await horizon.request('inventory',9000);gained=Number((after.counts||{})[out]||0)-current;}if(gained<=0){oreJobLog('كُسر الخام لكن لم تُجمع '+out+'؛ إيقاف هذا النوع لتجنب التكرار.');break;}failures=0;oreJob.completed=Math.min(oreJob.total,oreJob.completed+gained);oreJobLog('كسر '+ore+' وجمع '+gained+' من '+out+'؛ التقدم '+Math.min(wanted,Number((after.counts||{})[out]||0)-baseline)+'/'+wanted+'.');inv=after;
 }if(oreJob.cancel)break;const endInv=await horizon.request('inventory',9000),amount=Number((endInv.counts||{})[out]||0)-baseline;oreJobLog(amount>=wanted?'اكتملت كمية '+ore+'.':'انتهى الخام المتاح '+ore+': '+Math.max(0,amount)+'/'+wanted+'.');}
