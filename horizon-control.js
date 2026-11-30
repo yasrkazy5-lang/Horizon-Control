@@ -2097,11 +2097,20 @@ const guardApproachMob=async(mob,shield,force=false)=>{
   if(force&&distance<=3.1){
     await guardLookAt(target);
     if(shield&&!await guardRaiseShield())return false;
-    for(const side of ['a','d']){
+    const yaw=Number(v.player.yaw??state.yaw??0),rad=yaw*Math.PI/180;
+    const right=[Math.cos(rad),Math.sin(rad)];
+    for(const [side,sign] of [['d',1],['a',-1]]){
+      const next=[Math.floor(v.pos[0]+right[0]*sign*0.8),Math.floor(v.pos[1]),Math.floor(v.pos[2]+right[1]*sign*0.8)];
       try{
+        const [feet,head,floor]=await Promise.all([
+          guardBlockAt(next),guardBlockAt([next[0],next[1]+1,next[2]]),guardBlockAt([next[0],next[1]-1,next[2]])
+        ]);
+        const air=id=>id==='air'||id==='minecraft:air'||id==='minecraft:cave_air'||id==='minecraft:void_air';
+        if(!feet.loaded||!head.loaded||!floor.loaded||!air(feet.id)||!air(head.id)||!floor.id||air(floor.id)||
+           /lava|water|fire|magma|cactus|powder_snow|void|sand|gravel|tnt|portal/i.test(floor.id))continue;
         await guardRawKey(side,'down');await guardDelay(140);await guardRawKey(side,'up');
-        const next=guardVitals(await guardState()).pos;
-        if(next&&guardDistance(next,target.pos)<=3.1)return true;
+        const nextPos=guardVitals(await guardState()).pos;
+        if(nextPos&&guardDistance(nextPos,target.pos)<=3.1)return true;
       }catch(_){try{await guardRawKey(side,'up');}catch(__){}}
       if(shield)await guardRaiseShield();
     }
@@ -2446,28 +2455,40 @@ const guardHandleMelee=async(mob,state)=>{
 };
 const guardHandleLowHealth=async(state,threat,hazards)=>{
   if(threat&&String(threat.type||'').includes('creeper')){
-    guardLog('الصحة انخفضت والكريبر ما زال قريبًا؛ أولوية الهروب من الانفجار قبل الأكل أو البناء.');
+    guardLog('الصحة انخفضت والكريبر قريب؛ أولوية الهروب من الانفجار قبل الطعام أو البناء.');
     return await guardHandleCreeper(threat,state);
   }
   const vitals=guardVitals(state),p=vitals.pos;
-  const shield=await guardEnsureShield();
-  guardLog('الصحة '+(vitals.hp==null?'غير معروفة':vitals.hp)+'/20؛ وضع النجاة مع إبقاء الصد.');
-  if(threat)await guardLookAt(threat);
-  if(shield&&!await guardRaiseShield())return false;
-  let updated=await guardState(),escaped=!threat;
+  const inv=await guardInventory();
+  let shield=guardItemId(inv&&(inv.offhand||inv.off_hand))==='shield';
+  let updated=state,escaped=!threat;
   if(threat&&p){
-    // Backpedal with the camera still facing the attacker: no goto task and no shield release.
+    await guardLookAt(threat);
+    if(!shield){
+      // Do not open inventory beside a live zombie; create distance first.
+      try{await guardRawKey('s','down');await guardDelay(650);await guardRawKey('s','up');}
+      catch(_){try{await guardRawKey('s','up');}catch(__){}}
+      updated=await guardState();
+      const d=guardDistance(guardVitals(updated).pos,threat.pos);
+      if(d<=7.5){
+        guardLog('الصحة منخفضة لكن العدو ما زال قريبًا ولا يوجد شيلد مجهز؛ استمرار التراجع دون فتح الحقيبة.');
+        return false;
+      }
+    }
+    if(!shield)shield=await guardEnsureShield();
+    if(shield){await guardLookAt(threat);if(!await guardRaiseShield())return false;}
     try{await guardRawKey('s','down');await guardDelay(420);await guardRawKey('s','up');}
     catch(_){try{await guardRawKey('s','up');}catch(__){}}
     updated=await guardState();
     const afterPos=guardVitals(updated).pos;
-    const remaining=guardDistance(afterPos,threat.pos);
-    escaped=Number.isFinite(remaining)&&remaining>6;
-    if(escaped)guardLog('ابتعد اللاعب عن العدو مع بقاء وجهه والشيلد في اتجاهه.');
+    escaped=guardDistance(afterPos,threat.pos)>6;
+    if(escaped)guardLog('تراجع اللاعب وهو يواجه العدو؛ الشيلد ظل في اتجاه الضربة.');
+  }else if(shield){
+    await guardRaiseShield();
   }
   if(!escaped){
     if(shield){await guardLookAt(threat);await guardRaiseShield();safetyGuardian.keepShieldUp=true;}
-    guardLog('لم يستطع الحارس تأمين مسافة للطعام أو البناء؛ سيبقى على الصد ولن يفتح الحقيبة بجوار العدو.');
+    guardLog('لم تتوفر مسافة آمنة للطعام أو البناء؛ الحارس يواصل الصد ولا يفتح الحقيبة.');
     return false;
   }
   if(threat){
