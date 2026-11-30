@@ -1712,15 +1712,20 @@ const safetyBarrier=async(state,threat)=>{
   let dx=0,dz=1;
   if(threat&&threat.pos){const vx=threat.pos[0]-p[0],vz=threat.pos[2]-p[2];if(Math.abs(vx)>=Math.abs(vz))dx=vx>=0?1:-1;else dz=vz>=0?1:-1;}
   else{const yaw=Number(v.p.yaw??v.p.rotation_yaw??state.yaw??state.rotation_yaw);if(Number.isFinite(yaw)){dx=Math.round(-Math.sin(yaw*Math.PI/180));dz=Math.round(Math.cos(yaw*Math.PI/180));}}
-  const x=Math.floor(p[0])+dx,y=Math.floor(p[1]),z=Math.floor(p[2])+dz,low=[x,y,z],high=[x,y+1,z],floor=[x,y-1,z];
-  const a=await readTunnelBlock(low),b=await readTunnelBlock(high),f=await readTunnelBlock(floor);
-  if(dangerousBlock(a)||dangerousBlock(b)||!supportBlocks.has(f.replace(/^minecraft:/,'')))return false;
-  if((a!=='minecraft:air'&&a!=='air')||(b!=='minecraft:air'&&b!=='air'))return false;
-  const block=await safetyBlock();if(!block)return false;
-  if(!await safetyPlace(low,block))return false;
-  const top=await safetyPlace(high,block);
-  oreJobLog(top?'تم بناء حاجز دفاعي بارتفاع بلوكين.':'تم وضع حاجز سفلي؛ تعذر إكمال الجزء العلوي.');
-  return true;
+  const x=Math.floor(p[0]),y=Math.floor(p[1]),z=Math.floor(p[2]),block=await safetyBlock();
+  if(!block)return false;
+  const sideX=-dz,sideZ=dx;
+  const walls=[[x+dx,z+dz],[x+sideX,z+sideZ],[x-sideX,z-sideZ]];
+  let built=0;
+  for(const [wx,wz] of walls){
+    const low=[wx,y,wz],high=[wx,y+1,wz],floor=[wx,y-1,wz];
+    let a,b,f;try{a=await readTunnelBlock(low);b=await readTunnelBlock(high);f=await readTunnelBlock(floor);}catch(_){continue;}
+    if(dangerousBlock(a)||dangerousBlock(b)||!supportBlocks.has(f.replace(/^minecraft:/,'')))continue;
+    if((a!=='minecraft:air'&&a!=='air')||(b!=='minecraft:air'&&b!=='air'))continue;
+    if(await safetyPlace(low,block)){built++;if(await safetyPlace(high,block))built++;}
+  }
+  oreJobLog(built>=5?'تم بناء ساتر دفاعي ثلاثي الجوانب، مع ترك جهة خلفية مفتوحة للهروب.':built>0?'تم بناء ساتر دفاعي جزئي؛ بقيت جهة هروب مفتوحة.':'تعذر وضع ساتر في الخانات المتاحة دون مخاطرة.');
+  return built>0;
 };
 const safetyCreeper=async(c,state)=>{
   const shield=await safetyShield(),sword=await safetySword();
@@ -1757,9 +1762,11 @@ const safetySkeleton=async(mob)=>{
   let fired=false;
   for(let i=0;i<12&&!oreJob.cancel;i++){await safetyWait(250);let rows=[];try{rows=await safetyEntities();}catch(_){continue;}if(rows.some(e=>e.type.includes('arrow')&&!old.includes(e.id||JSON.stringify(e.pos)))){fired=true;break;}}
   if(!fired){await safetyRelease();return false;}
-  await safetyWait(450);await safetyRelease();
+  await safetyWait(450);
   for(let i=0;i<4&&!oreJob.cancel;i++){
+    await safetyRaise();
     try{await horizon.request('move forward 0.4 --sprint --jump',4000);}catch(_){}
+    await safetyRelease();
     try{await horizon.request('attack '+mob.id,6500);}catch(_){}
     await safetyWait(180);let rows=[];try{rows=await safetyEntities();}catch(_){}
     if(!rows.some(e=>e.id===mob.id&&e.type.includes('skeleton'))){oreJobLog('اختفى السكيلتون بعد الهجوم.');return true;}
@@ -1900,7 +1907,8 @@ const exploreTunnel=async()=>{
   }
   if(!await autoSafetyCheck())return false;
   await horizon.request('goto '+(next[0]+0.5)+' '+y+' '+(next[2]+0.5)+' --near 0.25 --timeout 10',13000);
-  const after=safetyVitals(await safetyState()).pos;if(!after||dist(after,p)<0.35)throw new Error('لم يتقدم اللاعب داخل النفق؛ لن يكرر نفس المقطع.');
+  const afterState=await safetyState(),after=safetyVitals(afterState).pos;if(!after||dist(after,p)<0.35)throw new Error('لم يتقدم اللاعب داخل النفق؛ لن يكرر نفس المقطع.');
+  if(!await autoSafetyCheck())return false;
   tunnelVisited.add(key);oreJobLog('استكشاف تلقائي: تم فتح مقطع نفق جديد، وسيعاد البحث عن الخامات.');return true;
 };
 
