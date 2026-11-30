@@ -1575,7 +1575,7 @@ const oreJob={running:false,cancel:false,lines:[],completed:0,total:0,started_at
 const oreJobLog=line=>{oreJob.lines.push(new Date().toLocaleTimeString('en-GB')+'  '+line);if(oreJob.lines.length>160)oreJob.lines.shift();};
 
 const safetyGuardian={
-  enabled:true,running:false,intervening:false,dangerActive:false,connected:false,nextAttemptAt:0,
+  enabled:true,running:false,intervening:false,dangerActive:false,connected:false,nextAttemptAt:0,simulationSupported:null,
   phase:'starting',detail:'الحماية تعمل تلقائيًا وتنتظر Starling',lastCheckAt:null,lastActionAt:null,
   lastError:null,lastHealth:null,lastHurt:0,lastMessage:'',lastMessageAt:0,interventionSeq:0,
   lines:[],lastThreat:null
@@ -2057,7 +2057,10 @@ const guardFightTarget=async(mob,state,mode)=>{
       target=updated;
     }
     if(shield)await guardRaiseShield();
-    if(mode==='ranged')await guardDelay(650);
+    if(mode==='ranged'){
+      const shotReady=await guardWaitForSkeletonShot(target);
+      if(!shotReady){await guardReleaseShield();return false;}
+    }
     const strike=await guardAttackVerified(target,shield);
     if(strike.dead||!strike.entity){
       await guardReleaseShield();
@@ -2091,6 +2094,165 @@ const guardFightTarget=async(mob,state,mode)=>{
   if(!still){guardLog('اختفى '+mob.type+' بعد آخر ضربة؛ انتهى الاشتباك.');return true;}
   guardLog('العدو ما زال موجودًا بعد '+progress+' ضربات مؤكدة؛ الحارس سيعيد تقييم المسافة والصحة قبل محاولة جديدة.');
   return false;
+};
+
+
+const guardReadProjectiles=async()=>{
+  if(safetyGuardian.simulationSupported===false)return null;
+  try{
+    const raw=guardUnwrap(await horizon.request('simulation',7500));
+    if(raw&&raw.error)throw new Error(raw.error);
+    if(!raw||!Array.isArray(raw.projectiles))throw new Error('Starling simulation did not return a projectiles array');
+    safetyGuardian.simulationSupported=true;
+    return raw.projectiles.map(p=>{
+      const pos=Array.isArray(p.position)?p.position.slice(0,3).map(Number):null;
+      const velocity=Array.isArray(p.velocity)?p.velocity.slice(0,3).map(Number):null;
+      return {id:p.id==null?'':String(p.id),kind:String(p.kind||p.type||'').toLowerCase(),
+        pos:pos&&pos.every(Number.isFinite)?pos:null,velocity:velocity&&velocity.every(Number.isFinite)?velocity:null,
+        playerOwned:p.player_owned===true};
+    }).filter(p=>p.kind&&p.pos);
+  }catch(error){
+    const message=String(error&&error.message||error);
+    if(/unknown command|unknown command group|not supported|unrecognized|invalid command|no such command|simulation.*not/i.test(message)){
+      if(safetyGuardian.simulationSupported!==false){
+        safetyGuardian.simulationSupported=false;
+        guardLog('إصدار Starling لا يعرض أمر simulation؛ سيستخدم الحارس توقيت صد احتياطيًا بدل رصد السهم.');
+      }
+      return null;
+    }
+    throw error;
+  }
+};
+const guardArrowTrajectory=(projectile,playerPos)=>{
+  if(!projectile||!projectile.kind.includes('arrow')||projectile.playerOwned||!projectile.pos||!projectile.velocity||!playerPos)return null;
+  const target=[playerPos[0],playerPos[1]+0.9,playerPos[2]];
+  const rel=[target[0]-projectile.pos[0],target[1]-projectile.pos[1],target[2]-projectile.pos[2]];
+  const v=projectile.velocity,speedSq=v[0]*v[0]+v[1]*v[1]+v[2]*v[2];
+  if(speedSq<0.0004)return null;
+  const dot=rel[0]*v[0]+rel[1]*v[1]+rel[2]*v[2];
+  const eta=dot/speedSq;
+  if(eta<=0||eta>60)return null;
+  const closest=[rel[0]-v[0]*eta,rel[1]-v[1]*eta,rel[2]-v[2]*eta];
+  const miss=Math.hypot(closest[0],closest[1],closest[2]);
+  const distance=Math.hypot(rel[0],rel[1],rel[2]);
+  if(distance>28||miss>1.45)return null;
+  return {projectile,eta,miss,distance};
+};
+const guardIncomingArrow=(projectiles,playerPos)=>{
+  if(!Array.isArray(projectiles)||!playerPos)return null;
+  return projectiles.map(p=>guardArrowTrajectory(p,playerPos)).filter(Boolean)
+    .sort((a,b)=>a.eta-b.eta)[0]||null;
+};
+const guardFaceProjectile=async(projectile,state)=>{
+  const p=guardVitals(state).pos;
+  if(!p||!projectile||!projectile.pos)return false;
+  const dx=projectile.pos[0]-p[0],dy=projectile.pos[1]-(p[1]+1.0),dz=projectile.pos[2]-p[2];
+  const yaw=Math.atan2(-dx,dz)*180/Math.PI;
+  const pitch=-Math.atan2(dy,Math.hypot(dx,dz))*180/Math.PI;
+  if(!Number.isFinite(yaw)||!Number.isFinite(pitch))return false;
+  try{await horizon.request('look '+yaw.toFixed(1)+' '+Math.max(-80,Math.min(80,pitch)).toFixed(1),4500);return true;}catch(_){return false;}
+};
+const guardWaitForSkeletonShot=async(mob)=>{
+  let state=await guardState(),v=guardVitals(state);
+  const shield=await guardEnsureShield();
+  if(!shield){guardLog('لا يوجد شيلد لتوقيت هجوم السكيلتون؛ لن يندفع اللاعب تحت السهام.');return false;}
+  await guardLookAt(mob);
+  await guardRaiseShield();
+  const first=await guardReadProjectiles();
+  if(first===null){
+    guardLog('رصد السهم غير مدعوم في هذا الإصدار؛ صدّ محافظ لمدة 1.4 ثانية ثم محاولة ضربة واحدة.');
+    await guardDelay(1400);
+    const after=guardVitals(await guardState());
+    if(v.hp!=null&&after.hp!=null&&after.hp<v.hp-0.1){await guardReleaseShield();return false;}
+    return true;
+  }
+  const initialHp=v.hp;
+  const deadline=Date.now()+4200;
+  let incoming=null;
+  while(Date.now()<deadline&&!oreJob.cancel){
+    state=await guardState();v=guardVitals(state);
+    if(initialHp!=null&&v.hp!=null&&v.hp<initialHp-0.1){
+      await guardReleaseShield();
+      guardLog('وصل ضرر أثناء انتظار سهم السكيلتون؛ إلغاء التقدم والتحول للدفاع عن الصحة.');
+      return false;
+    }
+    const projectiles=await guardReadProjectiles();
+    if(projectiles===null){
+      guardLog('تعذر استمرار رصد الأسهم؛ رجوع مؤقت إلى توقيت الصد المحافظ.');
+      await guardDelay(900);
+      return true;
+    }
+    incoming=guardIncomingArrow(projectiles,v.pos);
+    if(incoming)break;
+    await guardDelay(100);
+  }
+  if(!incoming){
+    await guardReleaseShield();
+    guardLog('لم يرصد الحارس سهمًا متجهًا للاعب خلال 4.2 ثانية؛ لن يندفع نحو السكيلتون، وسيعيد الفحص.');
+    return false;
+  }
+  guardLog('رصد الحارس سهمًا متجهًا للاعب؛ الشيلد مرفوع حتى يمر السهم أو يتوقف.');
+  const arrowId=incoming.projectile.id;
+  let resolved=false;
+  for(let i=0;i<28&&!oreJob.cancel;i++){
+    await guardDelay(90);
+    state=await guardState();v=guardVitals(state);
+    if(initialHp!=null&&v.hp!=null&&v.hp<initialHp-0.1){
+      await guardReleaseShield();
+      guardLog('انخفضت الصحة أثناء صد السهم؛ إلغاء الهجوم والدخول في وضع النجاة.');
+      return false;
+    }
+    const projectiles=await guardReadProjectiles();
+    if(projectiles===null){resolved=true;break;}
+    const arrow=projectiles.find(p=>p.id===arrowId)||projectiles.find(p=>guardArrowTrajectory(p,v.pos));
+    if(!arrow){resolved=true;break;}
+    const trajectory=guardArrowTrajectory(arrow,v.pos);
+    if(!trajectory){resolved=true;break;}
+    if(trajectory.eta<=0.12||trajectory.miss<0.35&&trajectory.distance<1.8){
+      await guardDelay(120);
+      resolved=true;break;
+    }
+  }
+  if(!resolved){
+    await guardReleaseShield();
+    guardLog('السهم ظل في مسار خطر؛ الحارس لن يهاجم الآن وسيكرر الصد بدل المخاطرة.');
+    return false;
+  }
+  guardLog('انتهى مسار السهم المرصود؛ أصبح توقيت الاقتراب والهجوم آمنًا نسبيًا.');
+  return true;
+};
+const guardDefendIncomingArrow=async(state,projectile,hazards)=>{
+  const shield=await guardEnsureShield();
+  if(shield){
+    await guardFaceProjectile(projectile,state);
+    await guardRaiseShield();
+    const initial=guardVitals(state);
+    const id=projectile.id;
+    for(let i=0;i<26&&!oreJob.cancel;i++){
+      await guardDelay(90);
+      const current=await guardState(),v=guardVitals(current);
+      if(initial.hp!=null&&v.hp!=null&&v.hp<initial.hp-0.1){
+        await guardReleaseShield();
+        guardLog('السهم سبب انخفاض صحة؛ الحارس سيحوّل الأولوية إلى النجاة.');
+        return false;
+      }
+      const rows=await guardReadProjectiles();
+      if(rows===null){await guardDelay(400);await guardReleaseShield();return true;}
+      const currentArrow=rows.find(p=>p.id===id)||rows.find(p=>guardArrowTrajectory(p,v.pos));
+      if(!currentArrow||!guardArrowTrajectory(currentArrow,v.pos)){
+        await guardReleaseShield();
+        guardLog('تم صد/تجاوز السهم؛ استمرت المراقبة دون اندفاع.');
+        return true;
+      }
+    }
+    await guardReleaseShield();
+    guardLog('السهم لم يخرج من مسار الخطر بعد؛ استمرار تعليق العمل.');
+    return false;
+  }
+  const threat={id:'',type:'projectile',pos:projectile.pos};
+  const escaped=await guardFindEscape(state,hazards,threat);
+  guardLog(escaped?'لا يوجد شيلد؛ تفادى الحارس مسار السهم إلى موضع آمن.':'لا يوجد شيلد ولم يوجد مسار تفادي مؤكد؛ تم تعليق الحركة.');
+  return escaped;
 };
 
 const guardHandleSkeleton=async(mob,state)=>{
@@ -2144,7 +2306,7 @@ const guardHandleAmbush=async(state,decision)=>{
   guardLog(built?'تجمع أكثر من عدو حول اللاعب؛ بنى الحارس ساترًا ثلاثي الجهات.':'تجمع أعداء قريب؛ لم يجد الحارس مواضع بناء آمنة، وسيواصل الابتعاد.');
   return remaining.length===0;
 };
-const guardEvaluate=async(state,entities,hazards)=>{
+const guardEvaluate=async(state,entities,hazards,projectiles)=>{
   const v=guardVitals(state),p=v.pos;
   const hostileNames=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','evoker','vex','witch','blaze','guardian','elder_guardian','magma_cube','slime','ravager','hoglin','zoglin','piglin_brute','zombified_piglin','wither_skeleton','wither','warden','enderman','ender_dragon','ghast','breeze','creeper'];
   const mobs=entities.filter(e=>hostileNames.some(name=>e.type.includes(name))).sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos));
@@ -2160,6 +2322,8 @@ const guardEvaluate=async(state,entities,hazards)=>{
   if(directLava.length||directFire.length)return {kind:'environment',threat:directLava[0]||directFire[0],mobs,creeper,nearest,v};
   if(v.hp!=null&&(v.hp<=8||changedHealth||hurtPulse))return {kind:'health',threat:creeper||nearest,mobs,creeper,nearest,v};
   if(v.air!=null&&v.air<=100)return {kind:'air',threat:null,mobs,creeper,nearest,v};
+  const incomingArrow=guardIncomingArrow(projectiles,p);
+  if(incomingArrow)return {kind:'projectile',threat:{id:incomingArrow.projectile.id,type:'arrow',pos:incomingArrow.projectile.pos},projectile:incomingArrow.projectile,mobs,creeper,nearest,v};
   if(creeper&&guardDistance(p,creeper.pos)<=9)return {kind:'creeper',threat:creeper,mobs,creeper,nearest,v};
   const ranged=mobs.find(e=>['skeleton','stray','bogged','pillager'].some(n=>e.type.includes(n)));
   if(ranged&&guardDistance(p,ranged.pos)<=8)return {kind:'ranged',threat:ranged,mobs,creeper,nearest,v};
@@ -2185,6 +2349,8 @@ const guardRunAction=async(state,decision,hazards)=>{
       safe=await guardEscapeLava(state,hazards);
     }else if(decision.kind==='air'){
       safe=await guardHandleDrowning(state);
+    }else if(decision.kind==='projectile'){
+      safe=await guardDefendIncomingArrow(state,decision.projectile,hazards);
     }else if(decision.kind==='health'){
       safe=await guardHandleLowHealth(state,decision.threat,hazards);
     }else if(decision.kind==='creeper'){
@@ -2228,9 +2394,11 @@ const guardTick=async()=>{
   safetyGuardian.running=true;
   safetyGuardian.lastCheckAt=new Date().toISOString();
   try{
-    let state,entities;
+    let state,entities,projectiles;
     try{
-      [state,entities]=await Promise.all([guardState(),guardEntities()]);
+      [state,entities,projectiles]=await Promise.all([
+        guardState(),guardEntities(),guardReadProjectiles().catch(error=>{safetyGuardian.lastError=error.message;return null;})
+      ]);
     }catch(error){
       safetyGuardian.connected=false;safetyGuardian.phase='waiting';
       safetyGuardian.detail='تعذر الوصول إلى Starling؛ ستُعاد المحاولة تلقائيًا.';
@@ -2257,7 +2425,7 @@ const guardTick=async()=>{
     }
     let hazards=[];
     try{hazards=await guardReadHazards(v.pos);}catch(_){}
-    const decision=await guardEvaluate(state,entities,hazards);
+    const decision=await guardEvaluate(state,entities,hazards,projectiles);
     if(decision.kind==='safe'){
       safetyGuardian.nextAttemptAt=0;
       safetyGuardian.dangerActive=false;safetyGuardian.phase='active';
