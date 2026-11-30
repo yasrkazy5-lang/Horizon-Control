@@ -1798,7 +1798,7 @@ const guardBuildShelter=async(state,threat)=>{
   if(built)guardLog('بنى الحارس ساترًا دفاعيًا من '+built+' بلوكات مع ترك الخلف مفتوحًا للهروب.');
   return built>0;
 };
-const guardFindEscape=async(state,hazards)=>{
+const guardFindEscape=async(state,hazards,threat)=>{
   const vitals=guardVitals(state),p=vitals.pos;if(!p)return false;
   const baseY=Math.floor(p[1]),x=Math.floor(p[0]),z=Math.floor(p[2]);
   const candidates=[];
@@ -1808,17 +1808,20 @@ const guardFindEscape=async(state,hazards)=>{
       try{
         const [a,b,f]=await Promise.all([guardBlockAt(feet),guardBlockAt(head),guardBlockAt(floor)]);
         const pass=id=>id==='minecraft:air'||id==='air'||id==='minecraft:cave_air'||id==='minecraft:void_air';
-        const ground=f.id&&!/air|lava|water|fire|magma|cactus|powder_snow|void/i.test(f.id);
+        const ground=f.id&&!/air|lava|water|fire|magma|cactus|powder_snow|void|sand|gravel|pointed_dripstone/i.test(f.id);
         if(!a.loaded||!b.loaded||!f.loaded||!pass(a.id)||!pass(b.id)||!ground)continue;
-        const minHazard=hazards&&hazards.length?Math.min(...hazards.map(h=>guardDistance([feet[0]+0.5,feet[1],feet[2]+0.5],[h.pos[0]+0.5,h.pos[1]+0.5,h.pos[2]+0.5]))):8;
-        candidates.push({feet,score:minHazard*3-Math.hypot(dx,dz)-dy*0.2});
+        const at=[feet[0]+0.5,feet[1],feet[2]+0.5];
+        const minHazard=hazards&&hazards.length?Math.min(...hazards.map(h=>guardDistance(at,[h.pos[0]+0.5,h.pos[1]+0.5,h.pos[2]+0.5]))):8;
+        const threatDistance=threat&&threat.pos?guardDistance(at,threat.pos):0;
+        const travel=guardDistance(p,at);
+        candidates.push({feet,score:minHazard*3+threatDistance*2-travel*0.25-dy*0.2});
       }catch(_){}
     }
   }
   candidates.sort((a,b)=>b.score-a.score);
-  for(const candidate of candidates.slice(0,4)){
+  for(const candidate of candidates.slice(0,6)){
     try{
-      await horizon.request('goto '+(candidate.feet[0]+0.5)+' '+candidate.feet[1]+' '+(candidate.feet[2]+0.5)+' --near 0.35 --sprint --timeout 7',9500);
+      await horizon.request('goto '+(candidate.feet[0]+0.5)+' '+candidate.feet[1]+' '+(candidate.feet[2]+0.5)+' --near 0.35 --sprint --timeout 8',10500);
       const after=guardVitals(await guardState()).pos;
       if(after&&guardDistance(after,[candidate.feet[0]+0.5,candidate.feet[1],candidate.feet[2]+0.5])<1.2)return true;
     }catch(_){}
@@ -1933,6 +1936,7 @@ const guardCombatPositions=async(mob,state)=>{
         const distance=guardDistance(target,mob.pos);
         if(distance<1.1||distance>2.5)continue;
         const hazardPenalty=await hazardsNearCombatPosition(feet);
+        if(hazardPenalty>=100)continue;
         out.push({target,feet,distance,travel:guardDistance(current,target),hazardPenalty});
       }catch(_){}
     }
@@ -2095,22 +2099,29 @@ const guardHandleSkeleton=async(mob,state)=>{
 const guardHandleMelee=async(mob,state)=>{
   return await guardFightTarget(mob,state,'melee');
 };
-const guardHandleLowHealth=async(state,threat)=>{
+const guardHandleLowHealth=async(state,threat,hazards)=>{
   const vitals=guardVitals(state),shield=await guardEnsureShield();
   guardLog('الصحة '+(vitals.hp==null?'غير معروفة':vitals.hp)+'/20؛ تفعيل حالة النجاة.');
   if(threat)await guardLookAt(threat);
   if(shield)await guardRaiseShield();
-  if(threat){try{await horizon.request('move back 0.7 --sprint',5000);}catch(_){}}
   await guardReleaseShield();
-  const updated=await guardState();
+  let updated=await guardState(),escaped=false;
+  if(threat){
+    try{escaped=await guardFindEscape(updated,hazards,threat);}catch(_){}
+    if(escaped)guardLog('اختار الحارس موضعًا صالحًا يبعد اللاعب عن العدو بدل الرجوع خطوة عشوائية.');
+    else try{await horizon.request('move back 0.45 --sprint',4000);}catch(_){}
+    updated=await guardState();
+  }
   try{await guardBuildShelter(updated,threat);}catch(_){}
-  const food=await guardBestFood(vitals.hp,vitals.food);
+  const current=guardVitals(await guardState());
+  const food=await guardBestFood(current.hp,current.food);
   if(food){
     try{
       await horizon.request('use-item --hold 1.8',3500);
-      await guardDelay(420);
+      await guardDelay(500);
       const after=guardVitals(await guardState());
       guardLog('أكل '+food+'؛ الصحة الآن '+(after.hp??'؟')+' والجوع '+(after.food??'؟')+'.');
+      if(after.hp!=null&&after.hp<10&&food==='rotten_flesh')guardLog('الأكل وحده لم يعالج الخطر فورًا؛ سيبقى الحارس في وضع النجاة.');
     }catch(error){guardLog('تعذر إكمال الأكل: '+error.message);}
   }else guardLog('لم يجد الحارس طعامًا في الإنفنتوري.');
   const after=guardVitals(await guardState());
@@ -2170,7 +2181,7 @@ const guardRunAction=async(state,decision,hazards)=>{
     }else if(decision.kind==='air'){
       safe=await guardHandleDrowning(state);
     }else if(decision.kind==='health'){
-      safe=await guardHandleLowHealth(state,decision.threat);
+      safe=await guardHandleLowHealth(state,decision.threat,hazards);
     }else if(decision.kind==='creeper'){
       safe=await guardHandleCreeper(decision.threat,state);
     }else if(decision.kind==='ranged'){
@@ -2663,6 +2674,7 @@ const oreInspectSafeBlocker=async(pos)=>{
     const id=String(check&&(check.block||check.state)||'').toLowerCase();
     if(!check||check.loaded!==true||!id)return {ok:false,reason:'جوار الحاجب غير محمّل أو مجهول.'};
     if(oreHazardousId(id))return {ok:false,reason:'حاجب ملاصق لخطر '+id+'؛ لن يتم كسره.'};
+    if(dx===0&&dy===-1&&dz===0&&guardAirBlock(id))return {ok:false,reason:'لا يوجد دعم صلب أسفل الحاجب؛ لن أفتح حفرة غير مؤكدة.'};
   }
   return {ok:true};
 };
@@ -2721,7 +2733,8 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
       const blockerName=blockerId.slice('minecraft:'.length);
       if(!safePathBlocks.has(blockerName)||
          blocker.every((value,index)=>value===playerCell[index])||
-         blocker[1]<playerCell[1]||
+         blocker[1]<playerCell[1]-1||
+         (blocker[1]===playerCell[1]-1&&blocker[0]===playerCell[0]&&blocker[2]===playerCell[2])||
          !Number.isFinite(blockerDistance)||blockerDistance>4.5){
         oreJobLog('رفض تكسير الحاجب '+blockerId+' عند '+blocker.join(',')+'؛ ليس بلوكًا طبيعيًا آمنًا أو قريبًا بما يكفي.');
         return false;
