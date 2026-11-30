@@ -1619,6 +1619,12 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
         catch(selectError){oreJobLog('تعذر اختيار بيكاكس مناسبة للحاجب '+blockerId+': '+selectError.message);return false;}
       }
       try{
+        await horizon.request('look-at-block '+blocker.join(' ')+' --over 0.30',9000);
+      }catch(aimError){
+        oreJobLog('تعذر توجيه النظر إلى الحاجب '+blockerId+' بسلاسة؛ لن أكسره: '+aimError.message);
+        return false;
+      }
+      try{
         await horizon.request('break '+blocker.join(' ')+' --timeout 8',11000);
       }catch(breakError){
         oreJobLog('فشل إزالة الحاجب المؤكد '+blockerId+' عند '+blocker.join(',')+': '+breakError.message);
