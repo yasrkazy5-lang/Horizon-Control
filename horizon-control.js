@@ -1816,6 +1816,7 @@ const guardReleaseShield=async()=>{
   safetyGuardian.keepShieldUp=false;
 };
 const guardRaiseShield=async()=>{
+  if(!safetyGuardian.enabled)return false;
   let state;
   try{state=await guardState();}catch(_){return false;}
   let vitals=guardVitals(state),ticks=guardShieldUse(state);
@@ -2395,6 +2396,7 @@ const guardFightTarget=async(mob,state,mode)=>{
     }
   }
   if(!safetyGuardian.enabled){await guardReleaseShield();return false;}
+  if(!safetyGuardian.enabled){await guardReleaseShield();return false;}
   const still=(await guardEntities()).find(e=>e.id===mob.id);
   if(!still){await guardReleaseShield();return true;}
   if(shield){await guardLookAt(still);await guardRaiseShield();safetyGuardian.keepShieldUp=true;}
@@ -2469,6 +2471,7 @@ const guardWaitForSkeletonShot=async(mob)=>{
   if(first===null){
     guardLog('رصد السهم غير مدعوم؛ إبقاء الشيلد مرفوعًا 1.4 ثانية قبل محاولة واحدة.');
     await guardDelay(1400);
+    if(!safetyGuardian.enabled){await guardReleaseShield();return false;}
     const after=guardVitals(await guardState());
     if(v.hp!=null&&after.hp!=null&&after.hp<v.hp-0.1){
       safetyGuardian.keepShieldUp=true;
@@ -2689,6 +2692,7 @@ const guardRunAction=async(state,decision,hazards)=>{
   if(!safetyGuardian.enabled)return false;
   safetyGuardian.keepShieldUp=false;safetyGuardian.intervening=true;
   if(state&&state.busy)await guardStopCurrent(state);
+  if(!safetyGuardian.enabled){safetyGuardian.intervening=false;await guardReleaseShield();return false;}
   safetyGuardian.interventionSeq++;safetyGuardian.lastActionAt=new Date().toISOString();
   let safe=false;
   try{
