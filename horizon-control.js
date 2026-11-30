@@ -1932,7 +1932,7 @@ const guardCombatPositions=async(mob,state)=>{
         if(guardUnsafeFooting(roof.id))continue;
         const distance=guardDistance(target,mob.pos);
         if(distance<1.1||distance>2.5)continue;
-        const hazardPenalty=hazardsNearCombatPosition(feet);
+        const hazardPenalty=await hazardsNearCombatPosition(feet);
         out.push({target,feet,distance,travel:guardDistance(current,target),hazardPenalty});
       }catch(_){}
     }
@@ -1940,26 +1940,22 @@ const guardCombatPositions=async(mob,state)=>{
   return out.sort((a,b)=>(a.travel+a.hazardPenalty)-(b.travel+b.hazardPenalty));
 };
 const hazardsNearCombatPosition=async feet=>{
-  let penalty=0;
-  for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]]){
-    try{
-      const block=await guardBlockAt([feet[0]+dx,feet[1]+dy,feet[2]+dz]);
-      if(!block.loaded||/lava|water|fire|campfire|magma|powder_snow|cactus|void|portal|pointed_dripstone/.test(block.id))penalty+=100;
-    }catch(_){penalty+=100;}
-  }
-  return penalty;
+  const offsets=[[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]];
+  const blocks=await Promise.all(offsets.map(([dx,dy,dz])=>guardBlockAt([feet[0]+dx,feet[1]+dy,feet[2]+dz]).catch(()=>({loaded:false,id:''}))));
+  return blocks.some(block=>!block.loaded||/lava|water|fire|campfire|magma|powder_snow|cactus|void|portal|pointed_dripstone|sand|gravel/.test(block.id))?100:0;
 };
-const guardApproachMob=async(mob,shield)=>{
+const guardApproachMob=async(mob,shield,force=false)=>{
   let state=await guardState(),v=guardVitals(state);
   if(!v.pos||!mob.pos)return false;
   let distance=guardDistance(v.pos,mob.pos);
-  if(distance<=3.0)return true;
-  const candidates=await guardCombatPositions(mob,state);
+  if(distance<=2.7&&!force)return true;
+  let candidates=await guardCombatPositions(mob,state);
+  if(force)candidates=candidates.filter(candidate=>candidate.travel>0.65);
   if(!candidates.length){
     guardLog('لا توجد نقطة وقوف آمنة بجوار '+mob.type+'؛ لن يندفع اللاعب داخله.');
     return false;
   }
-  for(const candidate of candidates.slice(0,5)){
+  for(const candidate of candidates.slice(0,4)){
     const currentRows=await guardEntities();
     const currentMob=currentRows.find(e=>e.id===mob.id);
     if(!currentMob)return true;
@@ -2075,7 +2071,7 @@ const guardFightTarget=async(mob,state,mode)=>{
     }
     if(mode==='ranged'&&shield)await guardRaiseShield();
     if(stalls>=2){
-      const repositioned=await guardApproachMob(strike.entity,shield);
+      const repositioned=await guardApproachMob(strike.entity,shield,true);
       if(!repositioned){
         await guardReleaseShield();
         guardLog('تعذر الوصول إلى السكيلتون/العدو بعد تغيير الزاوية؛ انسحاب بدل تكرار ضربات بلا نتيجة.');
@@ -2134,7 +2130,7 @@ const guardHandleAmbush=async(state,decision)=>{
 };
 const guardEvaluate=async(state,entities,hazards)=>{
   const v=guardVitals(state),p=v.pos;
-  const hostileNames=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','evoker','vex','witch','blaze','guardian','elder_guardian','magma_cube','slime','ravager','hoglin','zoglin','piglin_brute','zombified_piglin','wither_skeleton','wither','warden','enderman','ender_dragon','ghast','breeze'];
+  const hostileNames=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','evoker','vex','witch','blaze','guardian','elder_guardian','magma_cube','slime','ravager','hoglin','zoglin','piglin_brute','zombified_piglin','wither_skeleton','wither','warden','enderman','ender_dragon','ghast','breeze','creeper'];
   const mobs=entities.filter(e=>hostileNames.some(name=>e.type.includes(name))).sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos));
   const creeper=entities.filter(e=>e.type.includes('creeper')).sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos))[0]||null;
   const nearest=mobs[0]||null;
@@ -2697,7 +2693,7 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
   let playerPos=initialPlayerPos;
   const targetSafety=await oreInspectSafeColumn(targetPos);
   if(!targetSafety.ok){oreJobLog('تخطي الخام '+targetPos.join(',')+' لأن '+targetSafety.reason);return false;}
-  for(let attempt=0;attempt<=3;attempt++){
+  for(let attempt=0;attempt<=9;attempt++){
     if(oreJob.cancel)return false;
     try{
       await easeLookAtBlock(targetPos,playerPos,0.45);
