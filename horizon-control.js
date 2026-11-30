@@ -2001,6 +2001,8 @@ const guardAttackVerified=async(mob,shield)=>{
   await guardDelay(170);
   const rows=await guardEntities(),after=rows.find(e=>e.id===mob.id);
   if(!after)return {hit:true,dead:true,entity:null,result};
+  if((result&&result.alive===false)||(after.health!=null&&after.health<=0))
+    return {hit:true,dead:true,entity:null,result,healthAfter:after.health};
   const reported=Number(result&&result.health),reportedBefore=Number(result&&result.health_before);
   const healthAfter=Number.isFinite(reported)?reported:after.health;
   const healthBefore=Number.isFinite(reportedBefore)?reportedBefore:before;
@@ -2113,6 +2115,10 @@ const guardHandleLowHealth=async(state,threat,hazards)=>{
   }
   try{await guardBuildShelter(updated,threat);}catch(_){}
   const current=guardVitals(await guardState());
+  const screenState=await guardState();
+  if(screenState.screen!=='playing'){
+    try{await horizon.request('close',4500);}catch(_){}
+  }
   const food=await guardBestFood(current.hp,current.food);
   if(food){
     try{
@@ -2656,7 +2662,7 @@ const safePathOreBlocks=new Set(['coal_ore','deepslate_coal_ore','iron_ore','dee
 
 const oreHazardousId=id=>/(?:^|:)(?:lava|water|fire|soul_fire|campfire|soul_campfire|magma_block|powder_snow|sand|red_sand|gravel|suspicious_sand|suspicious_gravel|pointed_dripstone|tnt|spawner|cactus|sweet_berry_bush|end_portal|nether_portal)(?:$|\[)/i.test(String(id||''));
 const oreInspectSafeColumn=async(pos)=>{
-  for(let dy=1;dy<=4;dy++){
+  for(let dy=1;dy<=8;dy++){
     let check;
     try{check=await horizon.request('block '+pos[0]+' '+(pos[1]+dy)+' '+pos[2],7000);}catch(error){return {ok:false,reason:'تعذر فحص السقف: '+error.message};}
     const id=String(check&&(check.block||check.state)||'').toLowerCase();
@@ -2666,7 +2672,7 @@ const oreInspectSafeColumn=async(pos)=>{
   return {ok:true};
 };
 const oreInspectSafeBlocker=async(pos)=>{
-  for(const [dx,dy,dz] of [[0,1,0],[0,2,0],[0,-1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]]){
+  for(const [dx,dy,dz] of [[0,1,0],[0,2,0],[0,3,0],[0,4,0],[0,5,0],[0,6,0],[0,7,0],[0,8,0],[0,-1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]]){
     let check;
     try{check=await horizon.request('block '+(pos[0]+dx)+' '+(pos[1]+dy)+' '+(pos[2]+dz),7000);}
     catch(error){return {ok:false,reason:'فشل فحص جوار الحاجب: '+error.message};}
@@ -2765,8 +2771,10 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
       }
       const targetPickItem=targetPick+'_pickaxe';
       if(blockerItem!==targetPickItem){
-        try{await horizon.request('select minecraft:'+blockerItem,9000);}
-        catch(selectError){oreJobLog('تعذر اختيار أداة مناسبة للحاجب '+blockerId+': '+selectError.message);return false;}
+        if(!await safetySelect(blockerItem)){
+          oreJobLog('تعذر تجهيز أداة مناسبة للحاجب '+blockerId+' من الشريط أو الحقيبة؛ لن يتم تكسيره باليد.');
+          return false;
+        }
       }
       try{
         await easeLookAtBlock(blocker,playerPos,0.30);
@@ -2781,8 +2789,7 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
         return false;
       }finally{
         if(blockerItem!==targetPickItem){
-          try{await horizon.request('select minecraft:'+targetPickItem,9000);}
-          catch(restoreError){oreJobLog('تحذير: تعذر إعادة اختيار بيكاكس الخام الهدف: '+restoreError.message);}
+          if(!await safetySelect(targetPickItem))oreJobLog('تحذير: تعذر إعادة تجهيز بيكاكس الخام الهدف من الحقيبة.');
         }
       }
       let verification;
@@ -2810,7 +2817,7 @@ const minTier=o=>o==='ancient_debris'?'diamond':(['iron_ore','deepslate_iron_ore
 const ranks={wooden:1,stone:2,copper:2,iron:3,diamond:4,netherite:5};
 try{const initial=await horizon.request('state',9000);if(String(initial.gamemode||initial.game_mode||'').toLowerCase()!=='survival')throw new Error('حوّل العالم إلى Survival قبل التعدين.');
 for(const task of ores){if(oreJob.cancel)break;const ore=task.ore,out='minecraft:'+ORE_OUTPUT_ITEMS[ore],wanted=task.quantity;let inv=await horizon.request('inventory',9000);const baseline=Number((inv.counts||{})[out]||0);oreJobLog('بدء '+ore+'؛ المطلوب '+wanted+' من '+out+'؛ الموجود '+baseline+'.');
-const tier=minTier(ore),pick=['netherite','diamond','iron','copper','stone','wooden'].find(t=>ranks[t]>=ranks[tier]&&Number((inv.counts||{})['minecraft:'+t+'_pickaxe']||0)>0);if(!pick){oreJobLog('تخطي '+ore+': لا توجد بيكاكس مناسبة '+tier+'.');continue;}await horizon.request('select minecraft:'+pick+'_pickaxe',9000);let failures=0,blocks=0;const rejectedTargets=new Set();
+const tier=minTier(ore),pick=['netherite','diamond','iron','copper','stone','wooden'].find(t=>ranks[t]>=ranks[tier]&&Number((inv.counts||{})['minecraft:'+t+'_pickaxe']||0)>0);if(!pick){oreJobLog('تخطي '+ore+': لا توجد بيكاكس مناسبة '+tier+'.');continue;}if(!await safetySelect(pick+'_pickaxe')){oreJobLog('تعذر تجهيز بيكاكس '+pick+' من الحقيبة أو الشريط السريع؛ تخطي هذا النوع.');continue;}let failures=0,blocks=0;const rejectedTargets=new Set();
 while(!oreJob.cancel&&Number((inv.counts||{})[out]||0)-baseline<wanted&&blocks<1500){if(safetyGuardian.intervening||safetyGuardian.dangerActive){await safetyWait(500);continue;}if(!await autoSafetyCheck()){await safetyWait(850);continue;}inv=await horizon.request('inventory',9000);const current=Number((inv.counts||{})[out]||0);if(current-baseline>=wanted)break;let found;try{found=await horizon.request('find-block minecraft:'+ore+' 32',12000);}catch(e){oreJobLog('تعذر البحث عن '+ore+': '+e.message);break;}const beforeState=await horizon.request('state',9000),from=beforeState.player&&beforeState.player.position;
 if(!Array.isArray(from)||from.length!==3){oreJobLog('تعذر قراءة موقع اللاعب؛ إيقاف اختيار الطريق.');break;}
 const candidates=(Array.isArray(found.nearest)?found.nearest:[])
