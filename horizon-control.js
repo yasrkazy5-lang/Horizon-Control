@@ -1763,7 +1763,15 @@ const guardPrepareLoadout=async()=>{
     safetyGuardian.nextGearCheckAt=Date.now()+1800;return;
   }
   try{
-    const shield=await guardEnsureShield(),sword=await guardBestSword();
+    const shield=await guardEnsureShield();
+    if(oreJob.running){
+      safetyGuardian.loadoutReady=Boolean(shield);
+      guardLog(shield
+        ?'التعدين نشط: الشيلد جاهز، وتم منع تجهيز السيف حتى لا تتغير البيكاكس.'
+        :'التعدين نشط: لم يتم تغيير الأداة المختارة؛ لا يوجد شيلد مجهز.');
+      return;
+    }
+    const sword=await guardBestSword();
     if(sword&&sword!==safetyGuardian.lastWeapon){
       safetyGuardian.lastWeapon=sword;safetyGuardian.lastAttackAt=Date.now();
     }
@@ -3499,7 +3507,7 @@ if(!pos){
   await exploreTunnel();
   continue;
 }
-if(oreJob.cancel)break;if(!await autoSafetyCheck()){await safetyWait(850);continue;}let broken;try{broken=await horizon.request('break '+pos[0]+' '+pos[1]+' '+pos[2]+' --timeout 10',13000);}catch(e){oreJobLog('فشل التكسير: '+e.message);rejectedTargets.add(pos.join(','));failures++;continue;}if(!broken||broken.ok!==true||broken.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد كسر الخام؛ تخطيه.');rejectedTargets.add(pos.join(','));failures++;continue;}blocks++;
+if(oreJob.cancel)break;if(!await autoSafetyCheck()){await safetyWait(850);continue;}if(!await safetySelect(pick+'_pickaxe')){oreJobLog('تعذر إعادة تجهيز البيكاكس قبل تكسير الخام؛ تم تخطي الهدف بدل استخدام أداة خاطئة.');rejectedTargets.add(pos.join(','));continue;}let broken;try{broken=await horizon.request('break '+pos[0]+' '+pos[1]+' '+pos[2]+' --timeout 10',13000);}catch(e){oreJobLog('فشل التكسير: '+e.message);rejectedTargets.add(pos.join(','));failures++;continue;}if(!broken||broken.ok!==true||broken.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد كسر الخام؛ تخطيه.');rejectedTargets.add(pos.join(','));failures++;continue;}blocks++;
 const normalizeItem=value=>{
   if(typeof value==='string')return value.toLowerCase();
   if(!value||typeof value!=='object')return '';
