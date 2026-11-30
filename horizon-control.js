@@ -357,6 +357,11 @@ const STUDIO_HTML = String.raw`<!doctype html>
 
   
     .automation-panel{max-width:1100px;padding:20px;border:2px solid rgba(255,255,255,.9);border-radius:13px;background:rgba(247,250,251,.58)}
+    .guardian-card{margin:0 0 16px;padding:12px;border:1px solid #8fa5a9;border-radius:10px;background:rgba(230,241,238,.82)}
+    .guardian-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+    #guardian-state{font-size:12px;font-weight:800;color:#17623c}
+    .guardian-log{margin-top:8px;padding:8px;border-radius:7px;background:#26363a;color:#e5f0ec;font-size:11px;line-height:1.55;white-space:pre-wrap;max-height:100px;overflow:auto;direction:ltr;text-align:left}
+
     .automation-intro{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
     .automation-note{font-size:12px;color:var(--muted);line-height:1.7}
     .ore-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-height:52vh;overflow:auto;padding:2px}
@@ -451,6 +456,11 @@ const STUDIO_HTML = String.raw`<!doctype html>
       </section>
       <section class="automation-panel" id="automation-panel" hidden aria-label="الأوتوماتيكيات">
         <div class="automation-intro"><strong>جامع الخامات التلقائي</strong><span class="automation-note">حدد عدة خامات والكمية المطلوبة من كل خام، ثم ابدأ التعدين المتتابع.</span></div>
+        <section class="guardian-card" aria-label="الحماية الذاتية الدائمة">
+          <div class="guardian-top"><strong>الحماية الذاتية الدائمة</strong><span id="guardian-state">تبدأ تلقائيًا</span></div>
+          <div class="automation-note" id="guardian-detail">تراقب الصحة والجوع واللافا والمخلوقات حتى عندما يكون التعدين متوقفًا.</div>
+          <div class="guardian-log" id="guardian-log" aria-live="polite">بانتظار اتصال Starling...</div>
+        </section>
         <div class="automation-note">يختار الخام الأقرب، يجرب الوصول إليه ثم نقاط الوقوف الأربع حوله. عند التعثر يفحص الحاجب المباشر الذي يحدده Starling فقط، ويزيله إذا كان آمنًا وقريبًا ومعه بيكاكس مناسبة. حركة النظر تدريجية؛ لا يحفر نفقًا عشوائيًا ولا يكسر بلوكات مجهولة.</div>
         <div class="automation-note" style="margin:12px 0 8px">الخامات المتاحة</div>
         <div class="ore-grid" id="ore-grid">
@@ -1068,8 +1078,20 @@ const STUDIO_HTML = String.raw`<!doctype html>
         show('inventory-state','لم تصل بيانات الإنفنتوري. تأكد أن Starling يعمل وأن Agent Control مفعّل.');
       } finally { polling = false; }
     }
+    async function refreshGuardian(){
+      try{
+        const response=await fetch('/api/security/status',{cache:'no-store'});
+        const status=await response.json();
+        const node=$('guardian-state'),detail=$('guardian-detail'),log=$('guardian-log');
+        if(node){node.textContent=status.phase==='defending'?'يتعامل مع خطر':status.connected?'نشطة — مراقبة مستمرة':'تنتظر Starling';node.style.color=status.danger?'#9b3a28':'#17623c';}
+        if(detail)detail.textContent=status.detail||'مراقبة تلقائية مستمرة';
+        if(log)log.textContent=(status.lines||[]).slice(-5).join('\\n')||'الحماية تراقب اللاعب.';
+      }catch(_){}
+    }
     refreshStarling();
+    refreshGuardian();
     setInterval(refreshStarling, 2500);
+    setInterval(refreshGuardian, 2200);
   </script>
 </body>
 </html>
@@ -1551,6 +1573,539 @@ app.post('/api/automation/ores/inspect', async (req,res) => {
 const ORE_OUTPUT_ITEMS={coal_ore:'coal',deepslate_coal_ore:'coal',iron_ore:'raw_iron',deepslate_iron_ore:'raw_iron',copper_ore:'raw_copper',deepslate_copper_ore:'raw_copper',gold_ore:'raw_gold',deepslate_gold_ore:'raw_gold',redstone_ore:'redstone',deepslate_redstone_ore:'redstone',lapis_ore:'lapis_lazuli',deepslate_lapis_ore:'lapis_lazuli',diamond_ore:'diamond',deepslate_diamond_ore:'diamond',emerald_ore:'emerald',deepslate_emerald_ore:'emerald',nether_quartz_ore:'quartz',nether_gold_ore:'gold_nugget',ancient_debris:'ancient_debris'};
 const oreJob={running:false,cancel:false,lines:[],completed:0,total:0,started_at:null,finished_at:null};
 const oreJobLog=line=>{oreJob.lines.push(new Date().toLocaleTimeString('en-GB')+'  '+line);if(oreJob.lines.length>160)oreJob.lines.shift();};
+
+const safetyGuardian={
+  enabled:true,running:false,intervening:false,dangerActive:false,connected:false,
+  phase:'starting',detail:'الحماية تعمل تلقائيًا وتنتظر Starling',lastCheckAt:null,lastActionAt:null,
+  lastError:null,lastHealth:null,lastHurt:0,lastMessage:'',lastMessageAt:0,interventionSeq:0,
+  lines:[],lastThreat:null
+};
+const guardLog=message=>{
+  const now=Date.now(),text=String(message||'');
+  if(text===safetyGuardian.lastMessage&&now-safetyGuardian.lastMessageAt<5000)return;
+  safetyGuardian.lastMessage=text;safetyGuardian.lastMessageAt=now;
+  const line=new Date().toLocaleTimeString('en-GB')+'  '+text;
+  safetyGuardian.lines.push(line);if(safetyGuardian.lines.length>80)safetyGuardian.lines.shift();
+  if(oreJob.running)oreJobLog('[الحماية] '+text);
+};
+const guardDelay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const guardUnwrap=value=>{
+  if(value&&typeof value==='object'&&value.result&&typeof value.result==='object')return value.result;
+  if(value&&typeof value==='object'&&value.data&&typeof value.data==='object'&&!Array.isArray(value.data))return value.data;
+  return value||{};
+};
+const guardState=async()=>guardUnwrap(await horizon.request('state',8000));
+const guardInventory=async()=>guardUnwrap(await horizon.request('inventory',9000));
+const guardItemId=value=>{
+  if(typeof value==='string')return value.toLowerCase().replace(/^minecraft:/,'').split('[')[0];
+  if(!value||typeof value!=='object')return '';
+  let raw=value.item??value.id??value.name??value.item_id??value.identifier??value.type??'';
+  if(raw&&typeof raw==='object')raw=raw.id??raw.name??raw.identifier??'';
+  return String(raw??'').toLowerCase().replace(/^minecraft:/,'').split('[')[0];
+};
+const guardCount=value=>Math.max(0,Number(value&&(value.count??value.amount??value.size??value.quantity))||0);
+const guardVitals=state=>{
+  const p=state&&(state.player||state)||{};
+  const raw=p.position||p.pos||(state&&(state.position||state.pos));
+  const pos=Array.isArray(raw)?raw.slice(0,3).map(Number):
+    raw&&typeof raw==='object'?[Number(raw.x),Number(raw.y),Number(raw.z)]:null;
+  const velocity=p.velocity;
+  const vel=Array.isArray(velocity)?velocity.slice(0,3).map(Number):null;
+  const hp=Number(p.health??p.hp),food=Number(p.food??p.food_level),air=Number(p.air),hurt=Number(p.hurt_time??p.hurtTime);
+  return {player:p,pos:pos&&pos.length===3&&pos.every(Number.isFinite)?pos:null,
+    velocity:vel&&vel.length===3&&vel.every(Number.isFinite)?vel:null,
+    hp:Number.isFinite(hp)?hp:null,food:Number.isFinite(food)?food:null,
+    air:Number.isFinite(air)?air:null,hurt:Number.isFinite(hurt)?hurt:0};
+};
+const guardEntityRows=raw=>{
+  const value=guardUnwrap(raw);
+  const rows=Array.isArray(value)?value:Array.isArray(value.entities)?value.entities:
+    Array.isArray(value.mobs)?value.mobs:Array.isArray(value.nearest)?value.nearest:[];
+  return rows.filter(e=>e&&typeof e==='object').map(e=>{
+    const obj=e.entity||e.mob||e;
+    const type=String(obj.type??obj.entity_type??obj.kind??obj.name??e.type??'')
+      .toLowerCase().replace(/^minecraft:/,'').split('[')[0];
+    const rawPos=obj.position??obj.pos??obj.location??e.position??e.pos;
+    const pos=Array.isArray(rawPos)?rawPos.slice(0,3).map(Number):
+      rawPos&&typeof rawPos==='object'?[Number(rawPos.x??rawPos[0]),Number(rawPos.y??rawPos[1]),Number(rawPos.z??rawPos[2])]:null;
+    const id=obj.id??obj.entity_id??obj.entityId??e.id??e.entity_id;
+    return {type,id:id==null?'':String(id),pos:pos&&pos.length===3&&pos.every(Number.isFinite)?pos:null};
+  }).filter(e=>e.type);
+};
+const guardDistance=(a,b)=>a&&b?Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]):Infinity;
+const guardEntities=async()=>guardEntityRows(await horizon.request('entities 12',9000));
+const guardInventoryLists=inv=>{
+  const rows=(value)=>Array.isArray(value)?value:value&&typeof value==='object'?Object.entries(value).map(([slot,item])=>({...(item||{}),slot:Number((item&&(item.slot??item.index))??slot)})):[];
+  return {hot:rows(inv&&(inv.hotbar||inv.quickbar||inv.hot_bar)),main:rows(inv&&(inv.main||inv.main_inventory||inv.storage))};
+};
+const guardItemCount=(inv,name)=>{
+  const counts=inv&&(inv.counts||inv.item_counts||inv.items_count)||{};
+  const n=Number(counts['minecraft:'+name]??counts[name]);
+  if(Number.isFinite(n)&&n>0)return n;
+  const lists=guardInventoryLists(inv);
+  let total=0;
+  for(const stack of [...lists.hot,...lists.main])if(guardItemId(stack)===name)total+=guardCount(stack)||1;
+  if(guardItemId(inv&&(inv.offhand||inv.off_hand))===name)total+=1;
+  return total;
+};
+const guardSlotOf=(inv,name)=>{
+  const lists=guardInventoryLists(inv);
+  for(const stack of lists.hot)if(guardItemId(stack)===name&&Number.isInteger(Number(stack.slot)))return {slot:Number(stack.slot),kind:'hot'};
+  for(const stack of lists.main)if(guardItemId(stack)===name&&Number.isInteger(Number(stack.slot)))return {slot:Number(stack.slot),kind:'main'};
+  return null;
+};
+const guardEnsureHotbar=async name=>{
+  let inv=await guardInventory(),lists=guardInventoryLists(inv);
+  let entry=guardSlotOf(inv,name);
+  if(!entry)return false;
+  if(entry.kind==='hot'){await horizon.request('select '+(entry.slot+1),7000);return true;}
+  const empty=lists.hot.find(stack=>!guardItemId(stack));
+  const selected=Number(inv.selected||1),destination=empty?Number(empty.slot):Math.max(0,Math.min(8,(selected>=1&&selected<=9?selected:1)-1));
+  const occupied=lists.hot.some(stack=>Number(stack.slot)===destination&&guardItemId(stack));
+  let opened=false,picked=false;
+  try{
+    await horizon.request('open-inventory',7000);opened=true;
+    await horizon.request('click-slot '+entry.slot,7000);picked=true;
+    await horizon.request('click-slot '+destination,7000);
+    if(occupied)await horizon.request('click-slot '+entry.slot,7000);
+    await horizon.request('key e tap',5000);opened=false;
+  }catch(error){
+    if(opened){
+      if(picked){try{await horizon.request('click-slot '+entry.slot,5000);}catch(_){}}
+      try{await horizon.request('key e tap',4000);}catch(_){}
+    }
+    guardLog('تعذر تجهيز '+name+' في الشريط السريع: '+error.message);
+    return false;
+  }
+  inv=await guardInventory();entry=guardSlotOf(inv,name);
+  if(!entry||entry.kind!=='hot')return false;
+  await horizon.request('select '+(entry.slot+1),7000);
+  return true;
+};
+const guardEnsureShield=async()=>{
+  let inv=await guardInventory(),off=guardItemId(inv&&(inv.offhand||inv.off_hand));
+  if(off==='shield')return true;
+  const entry=guardSlotOf(inv,'shield');
+  if(!entry)return false;
+  let opened=false,picked=false,swapped=false;
+  try{
+    await horizon.request('open-inventory',7000);opened=true;
+    await horizon.request('click-slot '+entry.slot,7000);picked=true;
+    await horizon.request('click-slot 504',7000);swapped=true;
+    if(off)await horizon.request('click-slot '+entry.slot,7000);
+    await horizon.request('key e tap',5000);opened=false;
+  }catch(error){
+    if(opened){
+      if(picked&&!swapped){try{await horizon.request('click-slot '+entry.slot,5000);}catch(_){}}
+      try{await horizon.request('key e tap',4000);}catch(_){}
+    }
+    guardLog('تعذر تجهيز الشيلد في اليد الثانية: '+error.message);
+    return false;
+  }
+  inv=await guardInventory();
+  const equipped=guardItemId(inv&&(inv.offhand||inv.off_hand))==='shield';
+  if(!equipped)guardLog('لم يؤكد Starling وجود الشيلد في خانة اليد الثانية.');
+  return equipped;
+};
+const guardBestSword=async()=>{
+  const inv=await guardInventory();
+  for(const name of ['netherite_sword','diamond_sword','iron_sword','stone_sword','golden_sword','wooden_sword']){
+    if(guardItemCount(inv,name)>0&&await guardEnsureHotbar(name))return name;
+  }
+  return '';
+};
+const guardBestBlock=async()=>{
+  const inv=await guardInventory();
+  for(const name of ['cobblestone','dirt','netherrack','cobbled_deepslate','stone','andesite','granite','tuff']){
+    if(guardItemCount(inv,name)>0&&await guardEnsureHotbar(name))return name;
+  }
+  return '';
+};
+const guardBestFood=async(health,food)=>{
+  const inv=await guardInventory();
+  const order=health!=null&&health<=8
+    ?['enchanted_golden_apple','golden_apple','cooked_beef','golden_carrot','cooked_porkchop','cooked_mutton','cooked_chicken','cooked_salmon','bread','baked_potato','pumpkin_pie','apple','carrot','potato','melon_slice','dried_kelp','rotten_flesh']
+    :['cooked_beef','golden_carrot','cooked_porkchop','cooked_mutton','cooked_chicken','cooked_salmon','bread','baked_potato','pumpkin_pie','apple','carrot','potato','melon_slice','dried_kelp','rotten_flesh'];
+  for(const name of order)if(guardItemCount(inv,name)>0&&await guardEnsureHotbar(name))return name;
+  return '';
+};
+const guardBlockAt=async(pos)=>{
+  const value=await horizon.request('block '+pos.join(' '),7000);
+  let id=value&&(value.block||value.state);
+  if(id&&typeof id==='object')id=id.id||id.name||'';
+  return {id:String(id||'').toLowerCase().split('[')[0],loaded:value&&value.loaded===true};
+};
+const guardReadHazards=async(pos)=>{
+  const x=Math.floor(pos[0]),y=Math.floor(pos[1]),z=Math.floor(pos[2]);
+  const value=await horizon.request('blocks '+(x-1)+' '+(y-1)+' '+(z-1)+' '+(x+1)+' '+(y+2)+' '+(z+1),8000);
+  const rows=Array.isArray(value&&value.blocks)?value.blocks:[];
+  return rows.map(row=>Array.isArray(row)&&row.length>=4?({pos:[Number(row[0]),Number(row[1]),Number(row[2])],id:String(row[3]||'').toLowerCase().split('[')[0]}):null)
+    .filter(row=>row&&row.pos.every(Number.isFinite)&&row.id);
+};
+const guardReleaseShield=async()=>{try{await horizon.request('mouse right up',4000);}catch(_){}};
+const guardRaiseShield=async()=>{try{await horizon.request('mouse right down',4000);return true;}catch(_){return false;}};
+const guardStopCurrent=async(state)=>{
+  if(state&&state.busy){
+    try{await horizon.request('stop',5000);guardLog('أوقف الحارس حركة '+state.busy+' مؤقتًا لحماية اللاعب.');return true;}catch(error){guardLog('تعذر إيقاف الأمر الجاري: '+error.message);return false;}
+  }
+  return true;
+};
+const guardLookAt=async(entity)=>{
+  if(!entity||!entity.id)return false;
+  try{await horizon.request('look-at entity '+entity.id+' --over 0.18',6500);return true;}catch(_){return false;}
+};
+const guardPlaceBlock=async(pos,item)=>{
+  const before=await guardBlockAt(pos);
+  if(!before.loaded||!(before.id==='minecraft:air'||before.id==='air'))return false;
+  try{await horizon.request('place '+pos.join(' ')+' --item minecraft:'+item,8500);await guardDelay(180);}
+  catch(_){return false;}
+  const after=await guardBlockAt(pos);
+  return after.loaded&&(after.id==='minecraft:'+item||after.id===item);
+};
+const guardBuildShelter=async(state,threat)=>{
+  const vitals=guardVitals(state),p=vitals.pos;
+  if(!p)return false;
+  const block=await guardBestBlock();if(!block)return false;
+  let dx=0,dz=1;
+  if(threat&&threat.pos){
+    const vx=threat.pos[0]-p[0],vz=threat.pos[2]-p[2];
+    if(Math.abs(vx)>=Math.abs(vz))dx=vx>=0?1:-1;else dz=vz>=0?1:-1;
+  }else{
+    const yaw=Number(vitals.player.yaw??state.yaw??0),rad=yaw*Math.PI/180;
+    dx=Math.round(-Math.sin(rad));dz=Math.round(Math.cos(rad));
+    if(Math.abs(dx)+Math.abs(dz)!==1){dx=0;dz=1;}
+  }
+  const sx=-dz,sz=dx,x=Math.floor(p[0]),y=Math.floor(p[1]),z=Math.floor(p[2]);
+  let built=0;
+  for(const [wx,wz] of [[x+dx,z+dz],[x+sx,z+sz],[x-sx,z-sz]]){
+    const low=[wx,y,wz],high=[wx,y+1,wz],floor=[wx,y-1,wz];
+    let a,b,f;try{[a,b,f]=await Promise.all([guardBlockAt(low),guardBlockAt(high),guardBlockAt(floor)]);}catch(_){continue;}
+    const solidFloor=f.loaded&&f.id&&!/air|lava|water|fire|magma|cactus|powder_snow|void/i.test(f.id);
+    const space=a.loaded&&b.loaded&&(a.id==='minecraft:air'||a.id==='air')&&(b.id==='minecraft:air'||b.id==='air');
+    if(!solidFloor||!space)continue;
+    if(await guardPlaceBlock(low,block)){built++;if(await guardPlaceBlock(high,block))built++;}
+  }
+  if(built)guardLog('بنى الحارس ساترًا دفاعيًا من '+built+' بلوكات مع ترك الخلف مفتوحًا للهروب.');
+  return built>0;
+};
+const guardFindEscape=async(state,hazards)=>{
+  const vitals=guardVitals(state),p=vitals.pos;if(!p)return false;
+  const baseY=Math.floor(p[1]),x=Math.floor(p[0]),z=Math.floor(p[2]);
+  const candidates=[];
+  for(const dy of [0,1]){
+    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1],[2,0],[-2,0],[0,2],[0,-2]]){
+      const feet=[x+dx,baseY+dy,z+dz],head=[feet[0],feet[1]+1,feet[2]],floor=[feet[0],feet[1]-1,feet[2]];
+      try{
+        const [a,b,f]=await Promise.all([guardBlockAt(feet),guardBlockAt(head),guardBlockAt(floor)]);
+        const pass=id=>id==='minecraft:air'||id==='air'||id==='minecraft:cave_air'||id==='minecraft:void_air';
+        const ground=f.id&&!/air|lava|water|fire|magma|cactus|powder_snow|void/i.test(f.id);
+        if(!a.loaded||!b.loaded||!f.loaded||!pass(a.id)||!pass(b.id)||!ground)continue;
+        const minHazard=hazards&&hazards.length?Math.min(...hazards.map(h=>guardDistance([feet[0]+0.5,feet[1],feet[2]+0.5],[h.pos[0]+0.5,h.pos[1]+0.5,h.pos[2]+0.5]))):8;
+        candidates.push({feet,score:minHazard*3-Math.hypot(dx,dz)-dy*0.2});
+      }catch(_){}
+    }
+  }
+  candidates.sort((a,b)=>b.score-a.score);
+  for(const candidate of candidates.slice(0,4)){
+    try{
+      await horizon.request('goto '+(candidate.feet[0]+0.5)+' '+candidate.feet[1]+' '+(candidate.feet[2]+0.5)+' --near 0.35 --sprint --timeout 7',9500);
+      const after=guardVitals(await guardState()).pos;
+      if(after&&guardDistance(after,[candidate.feet[0]+0.5,candidate.feet[1],candidate.feet[2]+0.5])<1.2)return true;
+    }catch(_){}
+  }
+  return false;
+};
+const guardEscapeLava=async(state,hazards)=>{
+  const vitals=guardVitals(state),p=vitals.pos;if(!p)return false;
+  guardLog('خطر لافا قريب من اللاعب؛ البحث عن خانة قدم ورأس جافتين فوق أرض صلبة.');
+  if(await guardFindEscape(state,hazards)){guardLog('انتقل اللاعب إلى أرض آمنة بعيدًا عن اللافا.');return true;}
+  const nearest=hazards.slice().sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos))[0];
+  if(nearest){
+    const vx=p[0]-(nearest.pos[0]+0.5),vz=p[2]-(nearest.pos[2]+0.5);
+    const yaw=Math.atan2(-vx,vz)*180/Math.PI;
+    try{
+      const current=Number(vitals.player.yaw??state.yaw??0),delta=((yaw-current+540)%360)-180;
+      await horizon.request('turn '+delta.toFixed(1)+' 0 --over 0.18',5000);
+      await horizon.request('move forward 0.75 --sprint --jump',5500);
+      const after=await guardState(),p2=guardVitals(after).pos;
+      if(p2&&guardDistance(p2,p)>0.35){guardLog('نفّذ الحارس حركة هروب من اللافا بعد فشل المسار المخطط.');return true;}
+    }catch(_){}
+  }
+  guardLog('لم يجد الحارس موطئ قدم آمنًا حول اللافا؛ أوقف التعدين ولم ينفذ عبورًا أعمى.');
+  return false;
+};
+const guardHandleDrowning=async(state)=>{
+  const vitals=guardVitals(state);
+  if(vitals.air==null||vitals.air>100)return true;
+  guardLog('الأكسجين منخفض؛ محاولة الصعود إلى سطح الماء.');
+  try{
+    const yaw=Number(vitals.player.yaw??state.yaw??0);
+    const pitch=Number(vitals.player.pitch??state.pitch??0);
+    await horizon.request('look '+yaw+' -55',5000);
+    await horizon.request('move forward 1.1 --sprint --jump',6500);
+    await guardDelay(300);
+    const after=guardVitals(await guardState());
+    if(after.air!=null&&after.air>vitals.air+10){guardLog('تحسن الأكسجين بعد الصعود؛ تم الخروج من الماء.');return true;}
+    await horizon.request('look '+yaw+' '+pitch,4000);
+  }catch(_){}
+  return false;
+};
+const guardHandleCreeper=async(creeper,state)=>{
+  const shield=await guardEnsureShield();
+  await guardBestSword();
+  await guardLookAt(creeper);
+  guardLog(shield?'كريبر قريب: الشيلد في اليد الثانية، صدّ وانسحاب بدون مهاجمة الكريبر.':'كريبر قريب ولا يوجد شيلد؛ انسحاب مباشر ومحاولة بناء ساتر.');
+  if(shield)await guardRaiseShield();
+  let last=guardDistance(guardVitals(state).pos,creeper.pos);
+  for(let i=0;i<5;i++){
+    try{await horizon.request('move back 0.7 --sprint',5000);}catch(_){}
+    await guardDelay(160);
+    const [nextState,rows]=await Promise.all([guardState(),guardEntities()]);
+    const p=guardVitals(nextState).pos;
+    const current=rows.filter(e=>e.type.includes('creeper')).sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos))[0];
+    if(!current){await guardReleaseShield();guardLog('اختفى الكريبر من الرصد؛ انتهى إجراء الهروب.');return true;}
+    const d=guardDistance(p,current.pos);
+    if(d>9){await guardReleaseShield();guardLog('ابتعد الكريبر عن نطاق الخطر؛ يمكن استئناف العمل.');return true;}
+    if(d<=4||d<=last+0.1){
+      await guardReleaseShield();
+      try{await guardBuildShelter(nextState,current);}catch(_){}
+      if(shield)await guardRaiseShield();
+      try{await horizon.request(i%2?'move right 0.35 --sprint':'move left 0.35 --sprint',4500);}catch(_){}
+    }
+    last=d;
+  }
+  await guardReleaseShield();
+  const finalState=await guardState(),finalRows=await guardEntities(),finalPos=guardVitals(finalState).pos;
+  const still=finalRows.filter(e=>e.type.includes('creeper')).sort((a,b)=>guardDistance(finalPos,a.pos)-guardDistance(finalPos,b.pos))[0];
+  if(!still||guardDistance(finalPos,still.pos)>9){guardLog('تم إبعاد الكريبر خارج نطاق الخطر.');return true;}
+  guardLog('الكريبر ما زال قريبًا؛ سيواصل الحارس المراقبة ويمنع استئناف التعدين الآن.');
+  return false;
+};
+const guardHandleSkeleton=async(mob,state)=>{
+  const shield=await guardEnsureShield(),sword=await guardBestSword();
+  await guardLookAt(mob);
+  if(!shield){
+    try{await horizon.request('move back 0.7 --sprint',5000);}catch(_){}
+    try{await guardBuildShelter(state,mob);}catch(_){}
+    guardLog('سكيلتون قريب ولا يوجد شيلد؛ تراجع الحارس وبنى ساترًا بدل الاندفاع.');
+    return false;
+  }
+  if(!sword){
+    await guardRaiseShield();
+    try{await horizon.request('move back 0.5 --sprint',4500);}catch(_){}
+    guardLog('الشيلد جاهز لكن لا يوجد سيف؛ سيبقى الحارس في وضع صد.');
+    return false;
+  }
+  guardLog('سكيلتون: رفع الشيلد وانتظار نافذة إطلاق السهم قبل الضرب.');
+  await guardRaiseShield();
+  await guardDelay(1350);
+  try{
+    await horizon.request('move forward 0.35 --sprint --jump',4000);
+    await guardReleaseShield();
+    await horizon.request('attack '+mob.id,6500);
+    await guardDelay(140);
+    await guardRaiseShield();
+  }catch(_){}
+  await guardDelay(250);
+  const rows=await guardEntities(),alive=rows.some(e=>e.id===mob.id&&e.type.includes('skeleton'));
+  if(!alive){await guardReleaseShield();guardLog('اختفى السكيلتون بعد الهجوم؛ تم التحقق من زواله من الرصد.');return true;}
+  await guardReleaseShield();
+  guardLog('السكيلتون ما زال موجودًا؛ الحارس سيبقى على الصد ويعيد المحاولة بتوقيت جديد.');
+  return false;
+};
+const guardHandleMelee=async(mob,state)=>{
+  const shield=await guardEnsureShield(),sword=await guardBestSword();
+  if(!sword){
+    if(shield)await guardRaiseShield();
+    try{await horizon.request('move back 0.6 --sprint',4500);}catch(_){}
+    try{await guardBuildShelter(state,mob);}catch(_){}
+    await guardReleaseShield();
+    guardLog('مخلوق عدائي قريب ولا يوجد سيف؛ تراجع وبناء ساتر بدل الضرب باليد.');
+    return false;
+  }
+  await guardLookAt(mob);
+  for(let i=0;i<4;i++){
+    if(shield)await guardRaiseShield();
+    try{await horizon.request('move forward 0.25 --sprint',3500);}catch(_){}
+    await guardReleaseShield();
+    try{await horizon.request('attack '+mob.id,6500);}catch(_){}
+    await guardDelay(150);
+    const rows=await guardEntities();
+    if(!rows.some(e=>e.id===mob.id)){
+      await guardReleaseShield();guardLog('اختفى '+mob.type+' بعد الهجوم؛ تم تأكيد زواله من الرصد.');return true;
+    }
+    if(shield)await guardRaiseShield();
+    await guardDelay(250);
+    const current=guardVitals(await guardState());
+    if(current.hp!=null&&current.hp<=8){await guardReleaseShield();return false;}
+  }
+  await guardReleaseShield();
+  guardLog('العدو لم يختفِ؛ الحارس سيعيد فحصه قبل السماح باستئناف العمل.');
+  return false;
+};
+const guardHandleLowHealth=async(state,threat)=>{
+  const vitals=guardVitals(state),shield=await guardEnsureShield();
+  guardLog('الصحة '+(vitals.hp==null?'غير معروفة':vitals.hp)+'/20؛ تفعيل حالة النجاة.');
+  if(threat)await guardLookAt(threat);
+  if(shield)await guardRaiseShield();
+  if(threat){try{await horizon.request('move back 0.7 --sprint',5000);}catch(_){}}
+  await guardReleaseShield();
+  const updated=await guardState();
+  try{await guardBuildShelter(updated,threat);}catch(_){}
+  const food=await guardBestFood(vitals.hp,vitals.food);
+  if(food){
+    try{
+      await horizon.request('use-item --hold 1.8',3500);
+      await guardDelay(420);
+      const after=guardVitals(await guardState());
+      guardLog('أكل '+food+'؛ الصحة الآن '+(after.hp??'؟')+' والجوع '+(after.food??'؟')+'.');
+    }catch(error){guardLog('تعذر إكمال الأكل: '+error.message);}
+  }else guardLog('لم يجد الحارس طعامًا في الإنفنتوري.');
+  const after=guardVitals(await guardState());
+  return after.hp!=null&&after.hp>10;
+};
+const guardEvaluate=async(state,entities,hazards)=>{
+  const v=guardVitals(state),p=v.pos;
+  const hostileNames=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','witch','blaze','guardian','magma_cube','slime','ravager','hoglin','zoglin','wither_skeleton','breeze'];
+  const mobs=entities.filter(e=>hostileNames.some(name=>e.type.includes(name))).sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos));
+  const creeper=entities.filter(e=>e.type.includes('creeper')).sort((a,b)=>guardDistance(p,a.pos)-guardDistance(p,b.pos))[0]||null;
+  const nearest=mobs[0]||null;
+  const x=Math.floor(p[0]),y=Math.floor(p[1]),z=Math.floor(p[2]);
+  const directLava=hazards.filter(h=>h.id.includes('lava')&&h.pos[0]===x&&h.pos[2]===z&&h.pos[1]>=y-1&&h.pos[1]<=y+1);
+  const directFire=hazards.filter(h=>/fire|campfire|magma/.test(h.id)&&Math.abs(h.pos[0]-x)<=0&&Math.abs(h.pos[2]-z)<=0&&h.pos[1]>=y-1&&h.pos[1]<=y+1);
+  const changedHealth=safetyGuardian.lastHealth!=null&&v.hp!=null&&safetyGuardian.lastHealth-v.hp>=1.5;
+  const hurtPulse=v.hurt>0&&v.hurt>safetyGuardian.lastHurt+1;
+  if(v.hp!=null)safetyGuardian.lastHealth=v.hp;
+  safetyGuardian.lastHurt=v.hurt;
+  if(directLava.length||directFire.length)return {kind:'environment',threat:directLava[0]||directFire[0],mobs,creeper,nearest,v};
+  if(v.hp!=null&&(v.hp<=8||changedHealth||hurtPulse))return {kind:'health',threat:creeper||nearest,mobs,creeper,nearest,v};
+  if(v.air!=null&&v.air<=100)return {kind:'air',threat:null,mobs,creeper,nearest,v};
+  if(creeper&&guardDistance(p,creeper.pos)<=9)return {kind:'creeper',threat:creeper,mobs,creeper,nearest,v};
+  const ranged=mobs.find(e=>['skeleton','stray','bogged','pillager'].some(n=>e.type.includes(n)));
+  if(ranged&&guardDistance(p,ranged.pos)<=8)return {kind:'ranged',threat:ranged,mobs,creeper,nearest,v};
+  const avoid=mobs.find(e=>['warden','enderman','wither','ender_dragon','ghast'].some(n=>e.type.includes(n)));
+  if(avoid&&guardDistance(p,avoid.pos)<=7)return {kind:'avoid',threat:avoid,mobs,creeper,nearest,v};
+  const melee=mobs.find(e=>!['skeleton','stray','bogged','pillager','warden','enderman','wither','ender_dragon','ghast'].some(n=>e.type.includes(n)));
+  if(melee&&guardDistance(p,melee.pos)<=5.5)return {kind:'melee',threat:melee,mobs,creeper,nearest,v};
+  if(v.food!=null&&v.food<=5)return {kind:'food',threat:null,mobs,creeper,nearest,v};
+  if(hazards.some(h=>h.id.includes('lava')&&guardDistance([x+0.5,y,z+0.5],[h.pos[0]+0.5,h.pos[1]+0.5,h.pos[2]+0.5])<=1.8))
+    return {kind:'near-lava',threat:null,mobs,creeper,nearest,v};
+  return {kind:'safe',threat:null,mobs,creeper,nearest,v};
+};
+const guardRunAction=async(state,decision,hazards)=>{
+  if(state&&state.busy)await guardStopCurrent(state);
+  safetyGuardian.intervening=true;
+  safetyGuardian.interventionSeq++;
+  safetyGuardian.lastActionAt=new Date().toISOString();
+  let safe=false;
+  try{
+    if(decision.kind==='environment'||decision.kind==='near-lava'){
+      safe=await guardEscapeLava(state,hazards);
+    }else if(decision.kind==='air'){
+      safe=await guardHandleDrowning(state);
+    }else if(decision.kind==='health'){
+      safe=await guardHandleLowHealth(state,decision.threat);
+    }else if(decision.kind==='creeper'){
+      safe=await guardHandleCreeper(decision.threat,state);
+    }else if(decision.kind==='ranged'){
+      safe=await guardHandleSkeleton(decision.threat,state);
+    }else if(decision.kind==='avoid'){
+      if(decision.threat.type.includes('enderman'))await guardReleaseShield();
+      else if(await guardEnsureShield())await guardRaiseShield();
+      try{await horizon.request('move back 0.8 --sprint',5000);}catch(_){}
+      await guardReleaseShield();
+      safe=false;
+      guardLog('مخلوق عالي الخطورة ('+decision.threat.type+')؛ تجنّب الاشتباك والابتعاد عنه.');
+    }else if(decision.kind==='melee'){
+      safe=await guardHandleMelee(decision.threat,state);
+    }else if(decision.kind==='food'){
+      const food=await guardBestFood(decision.v.hp,decision.v.food);
+      if(food){
+        await horizon.request('use-item --hold 1.8',3500);
+        const after=guardVitals(await guardState());
+        safe=after.food!=null&&after.food>5;
+        guardLog('أكل تلقائيًا '+food+' لأن الجوع وصل إلى '+decision.v.food+'.');
+      }else{
+        guardLog('الجوع منخفض ولا يوجد طعام؛ الحارس يواصل مراقبة الصحة.');
+        safe=true;
+      }
+    }
+  }catch(error){
+    guardLog('خطأ أثناء استجابة الحماية: '+error.message);
+    safe=false;
+  }finally{
+    await guardReleaseShield();
+    safetyGuardian.intervening=false;
+  }
+  return safe;
+};
+const guardTick=async()=>{
+  if(safetyGuardian.running)return {safe:!safetyGuardian.dangerActive,busy:true};
+  safetyGuardian.running=true;
+  safetyGuardian.lastCheckAt=new Date().toISOString();
+  try{
+    let state,entities;
+    try{
+      [state,entities]=await Promise.all([guardState(),guardEntities()]);
+    }catch(error){
+      safetyGuardian.connected=false;safetyGuardian.phase='waiting';
+      safetyGuardian.detail='تعذر الوصول إلى Starling؛ ستُعاد المحاولة تلقائيًا.';
+      safetyGuardian.lastError=error.message;
+      return {safe:false,error:error.message};
+    }
+    safetyGuardian.connected=true;safetyGuardian.lastError=null;
+    const v=guardVitals(state);
+    if(!v.pos||state.screen!=='playing'){
+      safetyGuardian.phase='monitoring';safetyGuardian.detail=state.screen==='playing'?'في انتظار ظهور اللاعب':'مراقبة فقط — '+String(state.screen||'لا توجد لعبة مفتوحة');
+      safetyGuardian.dangerActive=false;
+      return {safe:true,screen:state.screen};
+    }
+    let hazards=[];
+    try{hazards=await guardReadHazards(v.pos);}catch(_){}
+    const decision=await guardEvaluate(state,entities,hazards);
+    if(decision.kind==='safe'){
+      safetyGuardian.dangerActive=false;safetyGuardian.phase='active';
+      safetyGuardian.detail='الحارس يراقب اللاعب حتى أثناء التوقف — لا يوجد خطر قريب.';
+      return {safe:true,decision:'safe'};
+    }
+    safetyGuardian.dangerActive=true;safetyGuardian.phase='defending';
+    safetyGuardian.detail='استجابة تلقائية: '+decision.kind;
+    const key=decision.kind+':'+(decision.threat&&decision.threat.id||'local');
+    safetyGuardian.lastThreat=key;
+    const done=await guardRunAction(state,decision,hazards);
+    if(done){
+      safetyGuardian.dangerActive=false;safetyGuardian.phase='active';
+      safetyGuardian.detail='تم التعامل مع الخطر؛ المراقبة مستمرة.';
+    }else{
+      safetyGuardian.dangerActive=true;safetyGuardian.phase='defending';
+      safetyGuardian.detail='الخطر لم يختفِ بعد؛ التعدين متوقف مؤقتًا والحارس يعيد المحاولة.';
+    }
+    return {safe:!safetyGuardian.dangerActive,decision:decision.kind};
+  }finally{
+    safetyGuardian.running=false;
+  }
+};
+const startSafetyGuardian=()=>{
+  if(!safetyGuardian.enabled||safetyGuardian.timer)return;
+  const loop=async()=>{
+    try{await guardTick();}catch(error){safetyGuardian.lastError=error.message;}
+    safetyGuardian.timer=setTimeout(async()=>{
+      safetyGuardian.timer=null;
+      loop();
+    },safetyGuardian.connected?1250:3500);
+  };
+  safetyGuardian.phase='starting';
+  safetyGuardian.detail='الحماية التلقائية بدأت؛ تنتظر اتصال Starling.';
+  guardLog('تم تشغيل الحارس المستقل؛ سيستمر حتى عند توقف التعدين.');
+  loop();
+};
+app.get('/api/security/status',(_req,res)=>{
+  res.json({ok:true,enabled:safetyGuardian.enabled,connected:safetyGuardian.connected,
+    phase:safetyGuardian.phase,detail:safetyGuardian.detail,danger:safetyGuardian.dangerActive,
+    last_check_at:safetyGuardian.lastCheckAt,last_action_at:safetyGuardian.lastActionAt,
+    error:safetyGuardian.lastError,lines:safetyGuardian.lines.slice(-12)});
+});
+
 app.get('/api/automation/ores/job',(_req,res)=>res.json({running:oreJob.running,lines:oreJob.lines,completed:oreJob.completed,total:oreJob.total,started_at:oreJob.started_at,finished_at:oreJob.finished_at}));
 app.post('/api/automation/ores/stop',async(_req,res)=>{if(!oreJob.running)return res.json({ok:true,running:false});oreJob.cancel=true;try{await horizon.request('stop',5000);}catch(_){}try{await horizon.request('release',5000);}catch(_){}oreJobLog('تم طلب الإيقاف وتحرير أزرار التحكم.');res.json({ok:true,stopping:true});});
 app.post('/api/automation/ores/start',async(req,res)=>{
@@ -1562,7 +2117,7 @@ runControl(async()=>{
 const dist=(a,b)=>Math.hypot(Number(a[0])-Number(b[0]),Number(a[1])-Number(b[1]),Number(a[2])-Number(b[2]));
 const safePathBlocks=new Set(['grass_block','dirt','coarse_dirt','rooted_dirt','podzol','mycelium','stone','cobblestone','mossy_cobblestone','granite','diorite','andesite','deepslate','cobbled_deepslate','tuff','calcite','netherrack','end_stone']);
 const tunnelVisited=new Set();
-const tunnelSolidBlocks=new Set(['stone','deepslate','cobbled_deepslate','tuff','granite','diorite','andesite','calcite','netherrack','end_stone']);
+const tunnelSolidBlocks=new Set(['stone','deepslate','cobbled_deepslate','tuff','granite','diorite','andesite','calcite','netherrack','end_stone','grass_block','dirt','coarse_dirt','rooted_dirt','podzol','mycelium']);
 const supportBlocks=new Set([...tunnelSolidBlocks,'dirt','coarse_dirt','rooted_dirt','podzol','mycelium','grass_block','cobblestone','mossy_cobblestone']);
 const dangerousBlock=id=>/lava|water|fire|campfire|magma|powder_snow|cactus|bedrock|spawner|chest|barrel|shulker|portal|void/i.test(String(id||''));
 const readTunnelBlock=async(p)=>{
@@ -1809,22 +2364,10 @@ const safetyLowHealth=async(state,threat)=>{
 let safetyLastHp=null,safetyLastError='';
 const autoSafetyCheck=async()=>{
   if(oreJob.cancel)return false;
-  let state,rows;try{[state,rows]=await Promise.all([safetyState(),safetyEntities()]);}
-  catch(error){const msg='فشل فحص الحماية؛ تم تعليق الحركة: '+error.message;if(msg!==safetyLastError){oreJobLog(msg);safetyLastError=msg;}return false;}
-  safetyLastError='';const v=safetyVitals(state),p=v.pos;
-  const creepers=rows.filter(e=>e.type.includes('creeper')).sort((a,b)=>safetyDist(p,a.pos)-safetyDist(p,b.pos));
-  const names=['zombie','husk','drowned','zombie_villager','skeleton','stray','bogged','spider','cave_spider','silverfish','endermite','phantom','pillager','vindicator','witch','blaze','guardian','magma_cube','slime','ravager','hoglin','zoglin'];
-  const mobs=rows.filter(e=>names.some(n=>e.type.includes(n))).sort((a,b)=>safetyDist(p,a.pos)-safetyDist(p,b.pos));
-  const hurt=(safetyLastHp!=null&&v.hp!=null&&safetyLastHp-v.hp>=1.5)||v.hurt>0;if(v.hp!=null)safetyLastHp=v.hp;
-  if(v.hp!=null&&(v.hp<=8||hurt))return await safetyLowHealth(state,creepers[0]||mobs[0]||null);
-  if(creepers.length&&safetyDist(p,creepers[0].pos)<=9)return await safetyCreeper(creepers[0],state);
-  const ranged=mobs.find(e=>['skeleton','stray','bogged','pillager'].some(n=>e.type.includes(n)));
-  if(ranged&&safetyDist(p,ranged.pos)<=9)return await safetySkeleton(ranged);
-  const melee=mobs.find(e=>!['skeleton','stray','bogged','pillager'].some(n=>e.type.includes(n)));
-  if(melee&&safetyDist(p,melee.pos)<=5.5)return await safetyMelee(melee);
-  return true;
-};
-const safetyOpenSide=async(x,z,y,dx,dz)=>{
+  if(safetyGuardian.intervening||safetyGuardian.dangerActive)return false;
+  const result=await guardTick();
+  return Boolean(result&&result.safe&&!safetyGuardian.intervening&&!safetyGuardian.dangerActive);
+};const safetyOpenSide=async(x,z,y,dx,dz)=>{
   const sx=-dz,sz=dx;
   for(const side of [1,-1]){
     const low=[x+sx*side,y,z+sz*side],high=[low[0],y+1,low[2]],floor=[low[0],y-1,low[2]];
@@ -2036,7 +2579,7 @@ const ranks={wooden:1,stone:2,copper:2,iron:3,diamond:4,netherite:5};
 try{const initial=await horizon.request('state',9000);if(String(initial.gamemode||initial.game_mode||'').toLowerCase()!=='survival')throw new Error('حوّل العالم إلى Survival قبل التعدين.');
 for(const task of ores){if(oreJob.cancel)break;const ore=task.ore,out='minecraft:'+ORE_OUTPUT_ITEMS[ore],wanted=task.quantity;let inv=await horizon.request('inventory',9000);const baseline=Number((inv.counts||{})[out]||0);oreJobLog('بدء '+ore+'؛ المطلوب '+wanted+' من '+out+'؛ الموجود '+baseline+'.');
 const tier=minTier(ore),pick=['netherite','diamond','iron','copper','stone','wooden'].find(t=>ranks[t]>=ranks[tier]&&Number((inv.counts||{})['minecraft:'+t+'_pickaxe']||0)>0);if(!pick){oreJobLog('تخطي '+ore+': لا توجد بيكاكس مناسبة '+tier+'.');continue;}await horizon.request('select minecraft:'+pick+'_pickaxe',9000);let failures=0,blocks=0;const rejectedTargets=new Set();
-while(!oreJob.cancel&&Number((inv.counts||{})[out]||0)-baseline<wanted&&blocks<1500){if(!await autoSafetyCheck()){await safetyWait(850);continue;}inv=await horizon.request('inventory',9000);const current=Number((inv.counts||{})[out]||0);if(current-baseline>=wanted)break;let found;try{found=await horizon.request('find-block minecraft:'+ore+' 32',12000);}catch(e){oreJobLog('تعذر البحث عن '+ore+': '+e.message);break;}const beforeState=await horizon.request('state',9000),from=beforeState.player&&beforeState.player.position;
+while(!oreJob.cancel&&Number((inv.counts||{})[out]||0)-baseline<wanted&&blocks<1500){if(safetyGuardian.intervening||safetyGuardian.dangerActive){await safetyWait(500);continue;}if(!await autoSafetyCheck()){await safetyWait(850);continue;}inv=await horizon.request('inventory',9000);const current=Number((inv.counts||{})[out]||0);if(current-baseline>=wanted)break;let found;try{found=await horizon.request('find-block minecraft:'+ore+' 32',12000);}catch(e){oreJobLog('تعذر البحث عن '+ore+': '+e.message);break;}const beforeState=await horizon.request('state',9000),from=beforeState.player&&beforeState.player.position;
 if(!Array.isArray(from)||from.length!==3){oreJobLog('تعذر قراءة موقع اللاعب؛ إيقاف اختيار الطريق.');break;}
 const candidates=(Array.isArray(found.nearest)?found.nearest:[])
   .filter(v=>v&&Array.isArray(v.pos)&&v.pos.length===3)
@@ -2047,7 +2590,7 @@ const candidates=(Array.isArray(found.nearest)?found.nearest:[])
   .sort((a,b)=>a.distance-b.distance);
 if(!candidates.length){oreJobLog('لا توجد خامات قابلة للوصول في النطاق المحمّل؛ بدء الاستكشاف بدل إيقاف المهمة.');await exploreTunnel();continue;}
 let pos=null,to=from,d0=Infinity,d1=Infinity;
-for(const candidate of candidates.slice(0,5)){
+for(const candidate of candidates.slice(0,12)){
   if(oreJob.cancel)break;
   const candidateStart=await horizon.request('state',9000);
   const candidateFrom=candidateStart.player&&candidateStart.player.position;
@@ -2069,6 +2612,7 @@ for(const candidate of candidates.slice(0,5)){
       if(!await autoSafetyCheck()){rejectedTargets.add(candidate.pos.join(','));continue;}
       await refreshOreDistance();
     }catch(e){
+      if(safetyGuardian.intervening||safetyGuardian.dangerActive){await safetyWait(500);continue;}
       oreJobLog('المسار المباشر لم يصل للخام: '+e.message+'؛ فحص الحاجب المباشر وتجربة مداخل قريبة.');
       try{await refreshOreDistance();}catch(stateError){oreJobLog(stateError.message);break;}
       if(oreJob.cancel)break;
@@ -2094,7 +2638,11 @@ for(const candidate of candidates.slice(0,5)){
         [candidate.pos[0]+1,candidate.pos[1],candidate.pos[2]],
         [candidate.pos[0]-1,candidate.pos[1],candidate.pos[2]],
         [candidate.pos[0],candidate.pos[1],candidate.pos[2]+1],
-        [candidate.pos[0],candidate.pos[1],candidate.pos[2]-1]
+        [candidate.pos[0],candidate.pos[1],candidate.pos[2]-1],
+        [candidate.pos[0]+1,candidate.pos[1]+1,candidate.pos[2]],
+        [candidate.pos[0]-1,candidate.pos[1]+1,candidate.pos[2]],
+        [candidate.pos[0],candidate.pos[1]+1,candidate.pos[2]+1],
+        [candidate.pos[0],candidate.pos[1]+1,candidate.pos[2]-1]
       ].sort((a,b)=>dist(endPosition,a)-dist(endPosition,b));
       for(const approach of approaches){
         if(oreJob.cancel||endDistance<=4.5)break;
@@ -2407,4 +2955,5 @@ server.on('error', error => {
 server.listen(WEB.port, WEB.host, () => {
   console.log('Horizon Control API: http://' + WEB.host + ':' + WEB.port);
   console.log('Starling core and embedded Studio interface are ready.');
+  startSafetyGuardian();
 });
