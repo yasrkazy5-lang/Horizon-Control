@@ -1704,6 +1704,7 @@ pathCleared++;oreJobLog('أُزيل عائق آمن '+rawId+' عند '+p.join(',
 if(pathBlocked||oreJob.cancel)break;
 }
 if(pathBlocked){failures++;continue;}
+if(oreJob.cancel)break;
 if(pathCleared)oreJobLog('تمت إزالة '+pathCleared+' عوائق آمنة في مسار '+ore+'. إعادة محاولة الوصول الآن.');
 }if(d0>4.5){try{await horizon.request('goto '+pos[0]+' '+pos[1]+' '+pos[2]+' --near 1.0 --timeout 45',50000);}catch(e){oreJobLog('تعذر الوصول إلى '+ore+'؛ تخطي الهدف دون حفر: '+e.message);failures++;continue;}if(oreJob.cancel)break;const moved=await horizon.request('state',9000);to=moved.player&&moved.player.position;if(!Array.isArray(to)||to.length!==3){oreJobLog('تعذر التحقق من موقع اللاعب.');break;}d1=dist(to,pos);if(d1>=d0-0.2){oreJobLog('الحركة لم تقرّب اللاعب؛ تخطي الخام.');failures++;continue;}}else{oreJobLog('اللاعب قريب من '+ore+'؛ تخطي الحركة والمسافة '+d0.toFixed(2)+' بلوك.');}if(d1>4.5){oreJobLog('الخام غير قابل للوصول دون حفر؛ تخطيه حاليًا.');failures++;continue;}
 await horizon.request('look-at block '+pos[0]+' '+pos[1]+' '+pos[2],9000);if(oreJob.cancel)break;let broken;try{broken=await horizon.request('break '+pos[0]+' '+pos[1]+' '+pos[2]+' --timeout 10',13000);}catch(e){oreJobLog('فشل التكسير: '+e.message);failures++;continue;}if(!broken||broken.ok!==true||broken.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد كسر الخام؛ تخطيه.');failures++;continue;}blocks++;
