@@ -1997,71 +1997,84 @@ const guardBuildCreeperBarrier=async(state,creeper,hotbarOnly)=>{
   }catch(_){return false;}
 };
 const guardHandleCreeper=async(creeper,state)=>{
-  safetyGuardian.keepShieldUp=false;
-  await guardReleaseShield();
-  let current=creeper,currentState=state,escaped=false,previousDistance=guardDistance(guardVitals(state).pos,creeper.pos);
-  guardLog('كريبر: أولوية الهروب الفوري؛ لا تبديل أدوات ولا بناء قبل محاولة مسار هروب واضح.');
-  for(let attempt=0;attempt<5;attempt++){
-    const p=guardVitals(currentState).pos;
-    if(!p||!current||!current.pos)break;
-    const distance=guardDistance(p,current.pos);
+  const p=guardVitals(state).pos;
+  if(!creeper||!creeper.pos||!p)return false;
+  const initialDistance=guardDistance(p,creeper.pos);
+  const shieldReady=await guardEnsureShield();
+  if(shieldReady){
+    guardLog('كريبر أمام اللاعب: تثبيت الوقوف، توجيه الوجه نحوه ورفع الشيلد لصد الانفجار بدل الهروب.');
+    await guardLookAt(creeper);
+    if(!await guardRaiseShield()){
+      guardLog('لم يتأكد الحارس من تفعيل الشيلد؛ لن يدّعي أن الانفجار محمي.');
+      return false;
+    }
+    safetyGuardian.keepShieldUp=true;
+    let lastHp=guardVitals(await guardState()).hp;
+    const deadline=Date.now()+5200;
+    let gone=false,explosionObserved=false;
+    while(Date.now()<deadline&&!oreJob.cancel){
+      await guardDelay(100);
+      let currentState,rows;
+      try{[currentState,rows]=await Promise.all([guardState(),guardEntities()]);}
+      catch(_){continue;}
+      const currentPos=guardVitals(currentState).pos;
+      const current=guardClosestCreeper(rows,currentPos);
+      const hp=guardVitals(currentState).hp;
+      if(lastHp!=null&&hp!=null&&hp<lastHp-0.1)explosionObserved=true;
+      if(hp!=null)lastHp=hp;
+      if(!current){
+        gone=true;
+        await guardDelay(450);
+        const verifyRows=await guardEntities().catch(()=>[]);
+        const verifyPos=guardVitals(await guardState()).pos;
+        const reappeared=guardClosestCreeper(verifyRows,verifyPos);
+        if(!reappeared)break;
+        gone=false;
+      }else{
+        const distance=guardDistance(currentPos,current.pos);
+        if(distance>12&&Date.now()>deadline-800){gone=true;break;}
+        // Keep the player facing the fuse source and never release the shield during the blast window.
+        await guardLookAt(current);
+        if(!await guardRaiseShield())break;
+      }
+    }
+    if(gone){
+      await guardReleaseShield();
+      const after=guardVitals(await guardState());
+      guardLog(explosionObserved?'صدّ الشيلد انفجار الكريبر؛ تم التحقق من اختفائه. الصحة الآن '+(after.hp??'؟')+'.':'اختفى الكريبر بعد إبقاء الشيلد مرفوعًا؛ انتهى وضع الصد.');
+      return true;
+    }
+    safetyGuardian.keepShieldUp=true;
+    try{await guardLookAt(guardClosestCreeper(await guardEntities(),guardVitals(await guardState()).pos));}catch(_){}
+    await guardRaiseShield();
+    guardLog('الكريبر لم يختفِ بعد؛ الشيلد يظل مرفوعًا واللاعب ثابت حتى تنتهي المواجهة.');
+    return false;
+  }
+
+  // No shield available: retain the conservative escape fallback rather than pretending a block is protected.
+  guardLog('لا يوجد شيلد متاح؛ استخدام الهروب الاحتياطي بدل استقبال الانفجار دون حماية.');
+  let current=creeper,currentState=state,escaped=false;
+  for(let attempt=0;attempt<4;attempt++){
+    const pos=guardVitals(currentState).pos;
+    if(!pos||!current||!current.pos)break;
+    const distance=guardDistance(pos,current.pos);
     if(distance>10.5){escaped=true;break;}
-    const awayX=p[0]-current.pos[0],awayZ=p[2]-current.pos[2];
-    const baseYaw=Math.atan2(-awayX,awayZ)*180/Math.PI;
-    const duration=distance<=4.5?1250:distance<=7.5?900:650;
-    let improved=false;
-    for(const angle of [0,-45,45,-90,90]){
-      const yaw=baseYaw+angle,rad=yaw*Math.PI/180,ux=-Math.sin(rad),uz=Math.cos(rad);
-      const next=[Math.floor(p[0]+ux*0.85),Math.floor(p[1]),Math.floor(p[2]+uz*0.85)];
-      let laneSafe=false;
-      try{
-        const [feet,head,floor]=await Promise.all([
-          guardBlockAt(next),guardBlockAt([next[0],next[1]+1,next[2]]),guardBlockAt([next[0],next[1]-1,next[2]])
-        ]);
-        const air=id=>id==='air'||id==='minecraft:air'||id==='minecraft:cave_air'||id==='minecraft:void_air';
-        const unsafe=id=>/lava|water|fire|magma|cactus|powder_snow|void|sand|gravel|tnt|portal/i.test(id);
-        laneSafe=feet.loaded&&head.loaded&&floor.loaded&&air(feet.id)&&air(head.id)&&floor.id&&!air(floor.id)&&!unsafe(floor.id);
-      }catch(_){}
-      if(!laneSafe)continue;
+    const awayX=pos[0]-current.pos[0],awayZ=pos[2]-current.pos[2];
+    const yaw=Math.atan2(-awayX,awayZ)*180/Math.PI,rad=yaw*Math.PI/180;
+    const next=[Math.floor(pos[0]-Math.sin(rad)*0.85),Math.floor(pos[1]),Math.floor(pos[2]+Math.cos(rad)*0.85)];
+    try{
+      const [feet,head,floor]=await Promise.all([guardBlockAt(next),guardBlockAt([next[0],next[1]+1,next[2]]),guardBlockAt([next[0],next[1]-1,next[2]])]);
+      const air=id=>id==='air'||id==='minecraft:air'||id==='minecraft:cave_air'||id==='minecraft:void_air';
+      if(!feet.loaded||!head.loaded||!floor.loaded||!air(feet.id)||!air(head.id)||!floor.id||air(floor.id)||/lava|water|fire|magma|void|sand|gravel/i.test(floor.id))break;
       await guardFaceYaw(yaw,0);
-      try{await guardSprintBurst(angle===0?duration:650,true);}
-      catch(error){guardLog('تعذر تنفيذ اندفاع الهروب: '+error.message);}
+      await guardSprintBurst(distance<=5?850:650,true);
       const [nextState,rows]=await Promise.all([guardState(),guardEntities()]);
-      const nextPos=guardVitals(nextState).pos,nextCreeper=guardClosestCreeper(rows,nextPos);
-      if(!nextCreeper){currentState=nextState;current=null;escaped=true;break;}
-      const nextDistance=guardDistance(nextPos,nextCreeper.pos);
-      currentState=nextState;current=nextCreeper;
-      if(nextDistance>10.5){escaped=true;break;}
-      if(nextDistance>distance+0.45&&nextDistance>previousDistance+0.25){
-        improved=true;previousDistance=nextDistance;break;
-      }
-    }
-    if(escaped)break;
-    if(!improved){
-      const latest=guardVitals(currentState).pos,d=latest&&current?guardDistance(latest,current.pos):Infinity;
-      if(d>=4.5&&d<=7.0){
-        const barrier=await guardBuildCreeperBarrier(currentState,current,true);
-        if(barrier)guardLog('لم يوجد ممر هروب واضح؛ وضع الحارس حاجزًا سريعًا من الشريط بعد الابتعاد.');
-      }
-    }
-    previousDistance=guardDistance(guardVitals(currentState).pos,current&&current.pos);
+      currentState=nextState;current=guardClosestCreeper(rows,guardVitals(nextState).pos);
+      if(!current||guardDistance(guardVitals(nextState).pos,current.pos)>10.5){escaped=true;break;}
+    }catch(_){break;}
   }
-  const finalState=await guardState(),finalRows=await guardEntities(),finalPos=guardVitals(finalState).pos;
-  const still=guardClosestCreeper(finalRows,finalPos),finalDistance=still?guardDistance(finalPos,still.pos):Infinity;
-  if(!still||finalDistance>10.5){
-    const barrier=still?await guardBuildCreeperBarrier(finalState,still,false):false;
-    if(barrier)guardLog('بنى الحارس حاجزًا بعد إبعاد الكريبر لمسافة آمنة.');
-    await guardReleaseShield();
-    guardLog('تم إخراج الكريبر من نطاق الانفجار؛ لن يطارده الحارس.');
-    return true;
-  }
-  const inv=await guardInventory();
-  if(guardItemId(inv&&(inv.offhand||inv.off_hand))==='shield'){
-    await guardLookAt(still);
-    const blocked=await guardRaiseShield();
-    if(blocked){safetyGuardian.keepShieldUp=true;guardLog('تعذر الابتعاد الكامل؛ الشيلد الآن موجه نحو الكريبر ومرفوع بعد مهلة تفعيل الصد.');}
-  }
-  guardLog('الكريبر ما زال قريبًا؛ لم يستأنف الحارس التعدين، ويواصل الدفاع والهروب.');
+  if(escaped){guardLog('ابتعد اللاعب عن الكريبر لعدم توفر شيلد.');return true;}
+  guardLog('لم يتوفر شيلد ولم ينجح الهروب؛ لا يمكن ضمان الحماية من الانفجار.');
   return false;
 };
 
