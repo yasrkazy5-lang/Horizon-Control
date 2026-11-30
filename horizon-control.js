@@ -1567,7 +1567,7 @@ const aimAtVisibleOre=async(targetPos,initialPlayerPos,targetPick,inventory)=>{
   for(let attempt=0;attempt<=3;attempt++){
     if(oreJob.cancel)return false;
     try{
-      await horizon.request('look-at block '+targetPos[0]+' '+targetPos[1]+' '+targetPos[2]+' --over 0.45',9000);
+      await horizon.request('look-at-block '+targetPos[0]+' '+targetPos[1]+' '+targetPos[2]+' --over 0.45',9000);
       return true;
     }catch(error){
       const message=String(error&&error.message||error);
