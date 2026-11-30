@@ -2038,15 +2038,11 @@ const guardBuildCreeperBarrier=async(state,creeper,hotbarOnly)=>{
 const guardHandleCreeper=async(creeper,state)=>{
   const p=guardVitals(state).pos;
   if(!creeper||!creeper.pos||!p||!safetyGuardian.enabled)return false;
-  const initialDistance=guardDistance(p,creeper.pos);
   const shieldReady=await guardEnsureShield();
   if(shieldReady){
-    guardLog('كريبر أمام اللاعب: تثبيت الوقوف، توجيه الوجه نحوه ورفع الشيلد لصد الانفجار بدل الهروب.');
+    guardLog('كريبر أمام اللاعب: توجيه الوجه نحوه ورفع الشيلد حتى ينفجر أو يختفي.');
     await guardLookAt(creeper);
-    if(!await guardRaiseShield()){
-      guardLog('لم يتأكد الحارس من تفعيل الشيلد؛ لن يدّعي أن الانفجار محمي.');
-      return false;
-    }
+    if(!await guardRaiseShield())return false;
     safetyGuardian.keepShieldUp=true;
     let lastHp=guardVitals(await guardState()).hp;
     const deadline=Date.now()+5200;
@@ -2054,64 +2050,54 @@ const guardHandleCreeper=async(creeper,state)=>{
     while(Date.now()<deadline&&safetyGuardian.enabled&&!oreJob.cancel){
       await guardDelay(100);
       let currentState,rows;
-      try{[currentState,rows]=await Promise.all([guardState(),guardEntities()]);}
-      catch(_){continue;}
-      const currentPos=guardVitals(currentState).pos;
-      const current=guardClosestCreeper(rows,currentPos);
-      const hp=guardVitals(currentState).hp;
+      try{[currentState,rows]=await Promise.all([guardState(),guardEntities()]);}catch(_){continue;}
+      const currentPos=guardVitals(currentState).pos,current=guardClosestCreeper(rows,currentPos),hp=guardVitals(currentState).hp;
       if(lastHp!=null&&hp!=null&&hp<lastHp-0.1)explosionObserved=true;
       if(hp!=null)lastHp=hp;
       if(!current){
-        gone=true;
-        await guardDelay(450);
+        gone=true;await guardDelay(350);
         const verifyRows=await guardEntities().catch(()=>[]);
         const verifyPos=guardVitals(await guardState()).pos;
-        const reappeared=guardClosestCreeper(verifyRows,verifyPos);
-        if(!reappeared)break;
+        if(!guardClosestCreeper(verifyRows,verifyPos))break;
         gone=false;
       }else{
-        const distance=guardDistance(currentPos,current.pos);
-        if(distance>12&&Date.now()>deadline-800){gone=true;break;}
-        // Keep the player facing the fuse source and never release the shield during the blast window.
+        if(guardDistance(currentPos,current.pos)>12&&Date.now()>deadline-800){gone=true;break;}
         await guardLookAt(current);
         if(!await guardRaiseShield())break;
       }
     }
+    if(!safetyGuardian.enabled){await guardReleaseShield();return false;}
     if(gone){
       await guardReleaseShield();
       const after=guardVitals(await guardState());
-      guardLog(explosionObserved?'صدّ الشيلد انفجار الكريبر؛ تم التحقق من اختفائه. الصحة الآن '+(after.hp??'؟')+'.':'اختفى الكريبر بعد إبقاء الشيلد مرفوعًا؛ انتهى وضع الصد.');
+      guardLog(explosionObserved?'صدّ الشيلد الانفجار؛ اختفى الكريبر. الصحة '+(after.hp??'؟')+'.':'اختفى الكريبر بعد استمرار الصد.');
       return true;
     }
     safetyGuardian.keepShieldUp=true;
-    try{await guardLookAt(guardClosestCreeper(await guardEntities(),guardVitals(await guardState()).pos));}catch(_){}
+    try{const latest=guardClosestCreeper(await guardEntities(),guardVitals(await guardState()).pos);if(latest)await guardLookAt(latest);}catch(_){}
     await guardRaiseShield();
-    guardLog('الكريبر لم يختفِ بعد؛ الشيلد يظل مرفوعًا واللاعب ثابت حتى تنتهي المواجهة.');
+    guardLog('الكريبر ما زال قريبًا؛ الشيلد يظل مرفوعًا واللاعب ثابت.');
     return false;
   }
-
-  // No shield available: retain the conservative escape fallback rather than pretending a block is protected.
-  guardLog('لا يوجد شيلد متاح؛ استخدام الهروب الاحتياطي بدل استقبال الانفجار دون حماية.');
+  guardLog('لا يوجد شيلد متاح؛ استخدام الهروب الاحتياطي.');
   let current=creeper,currentState=state,escaped=false;
-  for(let attempt=0;attempt<4;attempt++){
+  for(let attempt=0;attempt<4&&safetyGuardian.enabled;attempt++){
     const pos=guardVitals(currentState).pos;
     if(!pos||!current||!current.pos)break;
-    const distance=guardDistance(pos,current.pos);
-    if(distance>10.5){escaped=true;break;}
-    const awayX=pos[0]-current.pos[0],awayZ=pos[2]-current.pos[2];
-    const yaw=Math.atan2(-awayX,awayZ)*180/Math.PI,rad=yaw*Math.PI/180;
+    const distance=guardDistance(pos,current.pos);if(distance>10.5){escaped=true;break;}
+    const awayX=pos[0]-current.pos[0],awayZ=pos[2]-current.pos[2],yaw=Math.atan2(-awayX,awayZ)*180/Math.PI,rad=yaw*Math.PI/180;
     const next=[Math.floor(pos[0]-Math.sin(rad)*0.85),Math.floor(pos[1]),Math.floor(pos[2]+Math.cos(rad)*0.85)];
     try{
       const [feet,head,floor]=await Promise.all([guardBlockAt(next),guardBlockAt([next[0],next[1]+1,next[2]]),guardBlockAt([next[0],next[1]-1,next[2]])]);
       const air=id=>id==='air'||id==='minecraft:air'||id==='minecraft:cave_air'||id==='minecraft:void_air';
       if(!feet.loaded||!head.loaded||!floor.loaded||!air(feet.id)||!air(head.id)||!floor.id||air(floor.id)||/lava|water|fire|magma|void|sand|gravel/i.test(floor.id))break;
-      await guardFaceYaw(yaw,0);
-      await guardSprintBurst(distance<=5?850:650,true);
+      await guardFaceYaw(yaw,0);await guardSprintBurst(distance<=5?850:650,true);
       const [nextState,rows]=await Promise.all([guardState(),guardEntities()]);
       currentState=nextState;current=guardClosestCreeper(rows,guardVitals(nextState).pos);
       if(!current||guardDistance(guardVitals(nextState).pos,current.pos)>10.5){escaped=true;break;}
     }catch(_){break;}
   }
+  if(!safetyGuardian.enabled)return false;
   if(escaped){guardLog('ابتعد اللاعب عن الكريبر لعدم توفر شيلد.');return true;}
   guardLog('لم يتوفر شيلد ولم ينجح الهروب؛ لا يمكن ضمان الحماية من الانفجار.');
   return false;
@@ -2390,6 +2376,7 @@ const guardFightTarget=async(mob,state,mode)=>{
       if(shield){await guardLookAt(target);if(!await guardRaiseShield())return false;await guardDelay(220);}
     }
     const strike=await guardAttackVerified(target,shield);
+    if(!safetyGuardian.enabled){await guardReleaseShield();return false;}
     if(strike.interrupt==='creeper'){
       guardLog('تم قطع القتال بسبب اقتراب كريبر؛ دفاعه له الأولوية.');
       return await guardHandleCreeper(strike.creeper,await guardState());
@@ -2407,6 +2394,7 @@ const guardFightTarget=async(mob,state,mode)=>{
       stalls=0;
     }
   }
+  if(!safetyGuardian.enabled){await guardReleaseShield();return false;}
   const still=(await guardEntities()).find(e=>e.id===mob.id);
   if(!still){await guardReleaseShield();return true;}
   if(shield){await guardLookAt(still);await guardRaiseShield();safetyGuardian.keepShieldUp=true;}
@@ -2515,6 +2503,7 @@ const guardWaitForSkeletonShot=async(mob)=>{
     if(incoming)break;
     await guardDelay(100);
   }
+  if(!safetyGuardian.enabled){await guardReleaseShield();return false;}
   if(!incoming){
     safetyGuardian.keepShieldUp=true;
     guardLog('لم يرصد سهمًا متجهًا للاعب خلال 4.2 ثانية؛ لن يندفع وسيبقي الشيلد مرفوعًا.');
@@ -2698,58 +2687,41 @@ const guardEvaluate=async(state,entities,hazards,projectiles)=>{
 };
 const guardRunAction=async(state,decision,hazards)=>{
   if(!safetyGuardian.enabled)return false;
-  safetyGuardian.keepShieldUp=false;
-  safetyGuardian.intervening=true;
+  safetyGuardian.keepShieldUp=false;safetyGuardian.intervening=true;
   if(state&&state.busy)await guardStopCurrent(state);
-  safetyGuardian.interventionSeq++;
-  safetyGuardian.lastActionAt=new Date().toISOString();
+  safetyGuardian.interventionSeq++;safetyGuardian.lastActionAt=new Date().toISOString();
   let safe=false;
   try{
-    if(decision.kind==='environment'||decision.kind==='near-lava'){
-      safe=await guardEscapeLava(state,hazards);
-    }else if(decision.kind==='air'){
-      safe=await guardHandleDrowning(state);
-    }else if(decision.kind==='projectile'){
-      safe=await guardDefendIncomingArrow(state,decision.projectile,hazards);
-    }else if(decision.kind==='health'){
-      safe=await guardHandleLowHealth(state,decision.threat,hazards);
-    }else if(decision.kind==='creeper'){
-      safe=await guardHandleCreeper(decision.threat,state);
-    }else if(decision.kind==='ranged'){
-      safe=await guardHandleSkeleton(decision.threat,state);
-    }else if(decision.kind==='avoid'){
+    if(decision.kind==='environment'||decision.kind==='near-lava')safe=await guardEscapeLava(state,hazards);
+    else if(decision.kind==='air')safe=await guardHandleDrowning(state);
+    else if(decision.kind==='projectile')safe=await guardDefendIncomingArrow(state,decision.projectile,hazards);
+    else if(decision.kind==='health')safe=await guardHandleLowHealth(state,decision.threat,hazards);
+    else if(decision.kind==='creeper')safe=await guardHandleCreeper(decision.threat,state);
+    else if(decision.kind==='ranged')safe=await guardHandleSkeleton(decision.threat,state);
+    else if(decision.kind==='avoid'){
       if(decision.threat.type.includes('enderman'))await guardReleaseShield();
       else if(await guardEnsureShield())await guardRaiseShield();
       try{await horizon.request('move back 0.8 --sprint',5000);}catch(_){}
-      await guardReleaseShield();
-      safe=false;
+      await guardReleaseShield();safe=false;
       guardLog('مخلوق عالي الخطورة ('+decision.threat.type+')؛ تجنّب الاشتباك والابتعاد عنه.');
-    }else if(decision.kind==='melee'){
-      safe=await guardHandleMelee(decision.threat,state);
-    }else if(decision.kind==='ambush'){
-      safe=await guardHandleAmbush(state,decision);
-    }else if(decision.kind==='food'){
+    }else if(decision.kind==='melee')safe=await guardHandleMelee(decision.threat,state);
+    else if(decision.kind==='ambush')safe=await guardHandleAmbush(state,decision);
+    else if(decision.kind==='food'){
       const food=await guardBestFood(decision.v.hp,decision.v.food);
       if(food){
         await horizon.request('use-item --hold 1.8',3500);
-        const after=guardVitals(await guardState());
-        safe=after.food!=null&&after.food>5;
+        const after=guardVitals(await guardState());safe=after.food!=null&&after.food>5;
         guardLog('أكل تلقائيًا '+food+' لأن الجوع وصل إلى '+decision.v.food+'.');
-      }else{
-        guardLog('الجوع منخفض ولا يوجد طعام؛ الحارس يواصل مراقبة الصحة.');
-        safe=true;
-      }
+      }else{guardLog('الجوع منخفض ولا يوجد طعام؛ الحارس يواصل مراقبة الصحة.');safe=true;}
     }
-  }catch(error){
-    guardLog('خطأ أثناء استجابة الحماية: '+error.message);
-    safe=false;
-  }finally{
-    if(safetyGuardian.keepShieldUp){
+  }catch(error){guardLog('خطأ أثناء استجابة الحماية: '+error.message);safe=false;}
+  finally{
+    if(!safetyGuardian.enabled){
+      await guardReleaseShield();
+    }else if(safetyGuardian.keepShieldUp){
       try{
         const latest=await guardState();
-        if(latest.screen!=='playing'||guardShieldUse(latest)<5){
-          await guardReleaseShield();safetyGuardian.keepShieldUp=false;
-        }
+        if(latest.screen!=='playing'||guardShieldUse(latest)<5){await guardReleaseShield();safetyGuardian.keepShieldUp=false;}
       }catch(_){await guardReleaseShield();}
     }else await guardReleaseShield();
     safetyGuardian.intervening=false;
@@ -2767,6 +2739,7 @@ const guardTick=async()=>{
       [state,entities,projectiles]=await Promise.all([
         guardState(),guardEntities(),guardReadProjectiles().catch(error=>{safetyGuardian.lastError=error.message;return null;})
       ]);
+      if(!safetyGuardian.enabled)return {safe:true,disabled:true};
     }catch(error){
       safetyGuardian.connected=false;safetyGuardian.phase='waiting';
       safetyGuardian.detail='تعذر الوصول إلى Starling؛ ستُعاد المحاولة تلقائيًا.';
