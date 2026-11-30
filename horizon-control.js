@@ -2181,15 +2181,18 @@ const guardAttackVerified=async(mob,shield)=>{
       safetyGuardian.lastWeapon=held;safetyGuardian.lastAttackAt=Date.now();
     }
   }
-  let remaining=650-(Date.now()-safetyGuardian.lastAttackAt);
+  let remaining=650-(Date.now()-safetyGuardian.lastAttackAt),nextThreatProbe=0;
   while(remaining>0){
     if(shield)await guardRaiseShield();
-    const wait=Math.min(120,remaining);
+    const wait=Math.min(150,remaining);
     await guardDelay(wait);remaining-=wait;
-    const nearby=await guardEntities(),p=guardVitals(await guardState()).pos;
-    const urgentCreeper=guardClosestCreeper(nearby,p);
-    if(urgentCreeper&&guardDistance(p,urgentCreeper.pos)<=9)
-      return {hit:false,interrupt:'creeper',creeper:urgentCreeper,entity:target};
+    if(Date.now()>=nextThreatProbe){
+      nextThreatProbe=Date.now()+220;
+      const [nearby,currentState]=await Promise.all([guardEntities(),guardState()]);
+      const p=guardVitals(currentState).pos,urgentCreeper=guardClosestCreeper(nearby,p);
+      if(urgentCreeper&&guardDistance(p,urgentCreeper.pos)<=9)
+        return {hit:false,interrupt:'creeper',creeper:urgentCreeper,entity:target};
+    }
   }
   await guardLookAt(target);
   if(shield&&!await guardRaiseShield())return {hit:false,error:'الشيلد لم يدخل حالة الصد الفعلية',entity:target};
@@ -2384,7 +2387,7 @@ const guardWaitForSkeletonShot=async(mob)=>{
     return true;
   }
   const initialHp=v.hp,deadline=Date.now()+4200;
-  let incoming=null;
+  let incoming=null,nextThreatProbe=0;
   while(Date.now()<deadline&&!oreJob.cancel){
     state=await guardState();v=guardVitals(state);
     if(initialHp!=null&&v.hp!=null&&v.hp<initialHp-0.1){
@@ -2392,10 +2395,13 @@ const guardWaitForSkeletonShot=async(mob)=>{
       guardLog('وصل ضرر أثناء انتظار سهم السكيلتون؛ إبقاء الشيلد وإلغاء الهجوم.');
       return false;
     }
-    const nearby=await guardEntities(),creeper=guardClosestCreeper(nearby,v.pos);
-    if(creeper&&guardDistance(v.pos,creeper.pos)<=9){
-      guardLog('ظهر كريبر أثناء مواجهة السكيلتون؛ إيقاف القتال وتسليم الأولوية للهروب.');
-      return false;
+    if(Date.now()>=nextThreatProbe){
+      nextThreatProbe=Date.now()+350;
+      const nearby=await guardEntities(),creeper=guardClosestCreeper(nearby,v.pos);
+      if(creeper&&guardDistance(v.pos,creeper.pos)<=9){
+        guardLog('ظهر كريبر أثناء مواجهة السكيلتون؛ إيقاف القتال وتسليم الأولوية للهروب.');
+        return false;
+      }
     }
     const projectiles=await guardReadProjectiles();
     if(projectiles===null){
@@ -2719,7 +2725,7 @@ const startSafetyGuardian=()=>{
     safetyGuardian.timer=setTimeout(async()=>{
       safetyGuardian.timer=null;
       loop();
-    },safetyGuardian.connected?(safetyGuardian.dangerActive?320:650):3500);
+    },safetyGuardian.connected?(safetyGuardian.dangerActive?400:700):3500);
   };
   safetyGuardian.phase='starting';
   safetyGuardian.detail='الحماية التلقائية بدأت؛ تنتظر اتصال Starling.';
