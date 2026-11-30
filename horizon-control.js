@@ -451,7 +451,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
       </section>
       <section class="automation-panel" id="automation-panel" hidden aria-label="الأوتوماتيكيات">
         <div class="automation-intro"><strong>جامع الخامات التلقائي</strong><span class="automation-note">حدد عدة خامات والكمية المطلوبة من كل خام، ثم ابدأ التعدين المتتابع.</span></div>
-        <div class="automation-note">يختار أقرب خام يمكن الوصول إليه باستخدام مسار Starling العادي. لا يكسر عوائق الطريق عشوائيًا؛ إذا تعذر الوصول يتجاوز الهدف. الحفر تحت الأرض والحماية من الوحوش واللافا مرحلة لاحقة.</div>
+        <div class="automation-note">يختار خامًا قريبًا عبر مسار Starling. يزيل فقط الحاجب الطبيعي القريب الذي يحدده Starling صراحةً بعد فحصه والتأكد من زواله؛ يرفض البلوكات الخطرة أو المجهولة. الحفر تحت الأرض والحماية من الوحوش واللافا مرحلة لاحقة.</div>
         <div class="automation-note" style="margin:12px 0 8px">الخامات المتاحة</div>
         <div class="ore-grid" id="ore-grid">
           <div class="ore-option"><input type="checkbox" id="ore-coal_ore" value="coal_ore"><img src="/assets/minecraft/rendered/coal_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-coal_ore">خام الفحم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
@@ -1560,6 +1560,79 @@ if(!ores.length)return res.status(400).json({ok:false,error:'حدد خامًا �
 oreJob.running=true;oreJob.cancel=false;oreJob.lines=[];oreJob.completed=0;oreJob.total=ores.reduce((n,v)=>n+v.quantity,0);oreJob.started_at=new Date().toISOString();oreJob.finished_at=null;oreJobLog('بدأ التعدين المتتابع. الخامات: '+ores.length+'؛ إجمالي المطلوب: '+oreJob.total+'.');res.json({ok:true,running:true,selected:ores});
 runControl(async()=>{
 const dist=(a,b)=>Math.hypot(Number(a[0])-Number(b[0]),Number(a[1])-Number(b[1]),Number(a[2])-Number(b[2]));
+const safePathBlocks=new Set(['grass_block','dirt','coarse_dirt','rooted_dirt','podzol','mycelium','stone','cobblestone','mossy_cobblestone','granite','diorite','andesite','deepslate','cobbled_deepslate','tuff','calcite','netherrack','end_stone']);
+const aimAtVisibleOre=async(targetPos,initialPlayerPos)=>{
+  let playerPos=initialPlayerPos;
+  for(let attempt=0;attempt<=3;attempt++){
+    if(oreJob.cancel)return false;
+    try{
+      await horizon.request('look-at block '+targetPos[0]+' '+targetPos[1]+' '+targetPos[2],9000);
+      return true;
+    }catch(error){
+      const message=String(error&&error.message||error);
+      const match=/no face of block \[(-?\d+),\s*(-?\d+),\s*(-?\d+)\] is visible from here:\s*(minecraft:[a-z0-9_]+) at \[(-?\d+),\s*(-?\d+),\s*(-?\d+)\] is in the way/i.exec(message);
+      if(!match){
+        oreJobLog('رفض الخام: Starling لم يحدد حاجبًا مباشرًا يمكن فحصه؛ '+message);
+        return false;
+      }
+      const reportedTarget=[Number(match[1]),Number(match[2]),Number(match[3])];
+      const blocker=[Number(match[5]),Number(match[6]),Number(match[7])];
+      const blockerId=match[4].toLowerCase();
+      if(reportedTarget.some((value,index)=>value!==targetPos[index])){
+        oreJobLog('رفض الخام: رسالة الحجب لا تطابق إحداثيات الهدف.');
+        return false;
+      }
+      if(attempt===3){
+        oreJobLog('رفض الخام: توجد أكثر من 3 عوائق مباشرة؛ لن أواصل التكسير.');
+        return false;
+      }
+      const playerCell=playerPos.map(value=>Math.floor(Number(value)));
+      const blockerDistance=dist(playerPos,[blocker[0]+0.5,blocker[1]+0.5,blocker[2]+0.5]);
+      if(!safePathBlocks.has(blockerId.slice('minecraft:'.length))||
+         blocker.every((value,index)=>value===playerCell[index])||
+         blocker[1]<playerCell[1]||
+         !Number.isFinite(blockerDistance)||blockerDistance>3.25){
+        oreJobLog('رفض تكسير الحاجب '+blockerId+' عند '+blocker.join(',')+'؛ البلوك غير مصنف آمنًا أو قريبًا بما يكفي.');
+        return false;
+      }
+      let inspection;
+      try{inspection=await horizon.request('block '+blocker.join(' '),7000);}
+      catch(checkError){
+        oreJobLog('لم أتمكن من فحص الحاجب '+blocker.join(',')+'؛ لن أكسره: '+checkError.message);
+        return false;
+      }
+      const actualBlock=String(inspection&&(inspection.block||inspection.state)||'').toLowerCase();
+      if(!inspection||inspection.loaded!==true||actualBlock!==blockerId){
+        oreJobLog('رفض تكسير الحاجب: نتيجة الفحص لا تطابق ما أبلغ به Starling عند '+blocker.join(',')+'.');
+        return false;
+      }
+      try{
+        await horizon.request('break '+blocker.join(' ')+' --timeout 8',11000);
+      }catch(breakError){
+        oreJobLog('فشل إزالة الحاجب المؤكد '+blockerId+' عند '+blocker.join(',')+': '+breakError.message);
+        return false;
+      }
+      let verification;
+      try{verification=await horizon.request('block '+blocker.join(' '),7000);}
+      catch(verifyError){
+        oreJobLog('تعذر التأكد من إزالة الحاجب عند '+blocker.join(',')+'؛ إيقاف محاولة الخام.');
+        return false;
+      }
+      const afterBlock=String(verification&&(verification.block||verification.state)||'').toLowerCase();
+      if(!verification||verification.loaded!==true||afterBlock!=='minecraft:air'){
+        oreJobLog('لم يتأكد تحول الحاجب إلى هواء عند '+blocker.join(',')+'؛ لن أحاول كسر الخام.');
+        return false;
+      }
+      oreJobLog('أزيل حاجب مباشر محدد من Starling بعد فحصه: '+blockerId+' عند '+blocker.join(',')+'.');
+      try{
+        const refreshed=await horizon.request('state',9000);
+        const updated=refreshed&&refreshed.player&&refreshed.player.position;
+        if(Array.isArray(updated)&&updated.length===3&&updated.every(value=>Number.isFinite(Number(value))))playerPos=updated.map(Number);
+      }catch(_){}
+    }
+  }
+  return false;
+};
 const minTier=o=>o==='ancient_debris'?'diamond':(['iron_ore','deepslate_iron_ore','gold_ore','deepslate_gold_ore','redstone_ore','deepslate_redstone_ore','lapis_ore','deepslate_lapis_ore','diamond_ore','deepslate_diamond_ore','emerald_ore','deepslate_emerald_ore'].includes(o)?'iron':(['copper_ore','deepslate_copper_ore'].includes(o)?'stone':'wooden'));
 const ranks={wooden:1,stone:2,copper:2,iron:3,diamond:4,netherite:5};
 try{const initial=await horizon.request('state',9000);if(String(initial.gamemode||initial.game_mode||'').toLowerCase()!=='survival')throw new Error('حوّل العالم إلى Survival قبل التعدين.');
@@ -1605,8 +1678,12 @@ for(const candidate of candidates.slice(0,5)){
     oreJobLog('الخام ما زال خارج مدى التكسير ('+endDistance.toFixed(1)+' بلوك)؛ لن نكسر أي بلوك للوصول إليه.');
     continue;
   }
+  if(!await aimAtVisibleOre(candidate.pos,endPosition)){
+    oreJobLog('تم رفض الهدف '+candidate.pos.join(',')+' لأن وجه الخام غير ظاهر أو أن حاجبه غير آمن؛ تجربة هدف آخر.');
+    continue;
+  }
   pos=candidate.pos;to=endPosition;d0=startDistance;d1=endDistance;
-  oreJobLog('تم اختيار مسار قابل للوصول؛ المسافة الآن '+d1.toFixed(2)+' بلوك.');
+  oreJobLog('تم التحقق من مسار الخام وظهور وجهه؛ المسافة الآن '+d1.toFixed(2)+' بلوك.');
   break;
 }
 if(oreJob.cancel)break;
@@ -1615,7 +1692,7 @@ if(!pos){
   oreJobLog('لم يتم العثور على مسار آمن وقابل للوصول بين أقرب 5 أهداف. لم يتم تكسير أي عائق عشوائي.');
   continue;
 }
-await horizon.request('look-at block '+pos[0]+' '+pos[1]+' '+pos[2],9000);if(oreJob.cancel)break;let broken;try{broken=await horizon.request('break '+pos[0]+' '+pos[1]+' '+pos[2]+' --timeout 10',13000);}catch(e){oreJobLog('فشل التكسير: '+e.message);failures++;continue;}if(!broken||broken.ok!==true||broken.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد كسر الخام؛ تخطيه.');failures++;continue;}blocks++;
+if(oreJob.cancel)break;let broken;try{broken=await horizon.request('break '+pos[0]+' '+pos[1]+' '+pos[2]+' --timeout 10',13000);}catch(e){oreJobLog('فشل التكسير: '+e.message);failures++;continue;}if(!broken||broken.ok!==true||broken.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد كسر الخام؛ تخطيه.');failures++;continue;}blocks++;
 let after=await horizon.request('inventory',9000),gained=Number((after.counts||{})[out]||0)-current;if(gained<=0){const drops=(Array.isArray(broken.on_ground)?broken.on_ground:[]).filter(d=>d.item===out&&Array.isArray(d.pos)&&d.pos.length===3);for(const drop of drops.slice(0,5)){if(oreJob.cancel)break;const p=drop.pos.map(Number);if(p.every(Number.isFinite)){try{await horizon.request('goto '+p[0]+' '+p[1]+' '+p[2]+' --near 0.8 --timeout 12',14000);}catch(_){}}}after=await horizon.request('inventory',9000);gained=Number((after.counts||{})[out]||0)-current;}if(gained<=0){oreJobLog('كُسر الخام لكن لم تُجمع '+out+'؛ إيقاف هذا النوع لتجنب التكرار.');break;}failures=0;oreJob.completed=Math.min(oreJob.total,oreJob.completed+gained);oreJobLog('كسر '+ore+' وجمع '+gained+' من '+out+'؛ التقدم '+Math.min(wanted,Number((after.counts||{})[out]||0)-baseline)+'/'+wanted+'.');inv=after;
 }if(oreJob.cancel)break;const endInv=await horizon.request('inventory',9000),amount=Number((endInv.counts||{})[out]||0)-baseline;oreJobLog(amount>=wanted?'اكتملت كمية '+ore+'.':'انتهى الخام المتاح '+ore+': '+Math.max(0,amount)+'/'+wanted+'.');}
 }catch(e){oreJobLog('توقف التعدين بسبب خطأ: '+e.message);}finally{try{await horizon.request('release',5000);}catch(_){}oreJob.running=false;oreJob.finished_at=new Date().toISOString();oreJobLog(oreJob.cancel?'انتهى التعدين بطلب الإيقاف.':'انتهت دورة التعدين.');}
