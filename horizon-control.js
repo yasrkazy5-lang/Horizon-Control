@@ -2000,7 +2000,7 @@ const guardHandleCreeper=async(creeper,state)=>{
   safetyGuardian.keepShieldUp=false;
   await guardReleaseShield();
   let current=creeper,currentState=state,escaped=false,previousDistance=guardDistance(guardVitals(state).pos,creeper.pos);
-  guardLog('كريبر: أولوية الهروب الفوري؛ لا تبديل أدوات ولا بناء أثناء مهلة الانفجار.');
+  guardLog('كريبر: أولوية الهروب الفوري؛ لا تبديل أدوات ولا بناء قبل محاولة مسار هروب واضح.');
   for(let attempt=0;attempt<5;attempt++){
     const p=guardVitals(currentState).pos;
     if(!p||!current||!current.pos)break;
@@ -2008,34 +2008,46 @@ const guardHandleCreeper=async(creeper,state)=>{
     if(distance>10.5){escaped=true;break;}
     const awayX=p[0]-current.pos[0],awayZ=p[2]-current.pos[2];
     const baseYaw=Math.atan2(-awayX,awayZ)*180/Math.PI;
-    const duration=distance<=4.5?1100:distance<=7.5?850:650;
+    const duration=distance<=4.5?1250:distance<=7.5?900:650;
     let improved=false;
     for(const angle of [0,-45,45,-90,90]){
-      await guardFaceYaw(baseYaw+angle,0);
-      try{await guardSprintBurst(angle===0?duration:650,true);}catch(error){guardLog('تعذر تنفيذ اندفاع الهروب: '+error.message);}
+      const yaw=baseYaw+angle,rad=yaw*Math.PI/180,ux=-Math.sin(rad),uz=Math.cos(rad);
+      const next=[Math.floor(p[0]+ux*0.85),Math.floor(p[1]),Math.floor(p[2]+uz*0.85)];
+      let laneSafe=false;
+      try{
+        const [feet,head,floor]=await Promise.all([
+          guardBlockAt(next),guardBlockAt([next[0],next[1]+1,next[2]]),guardBlockAt([next[0],next[1]-1,next[2]])
+        ]);
+        const air=id=>id==='air'||id==='minecraft:air'||id==='minecraft:cave_air'||id==='minecraft:void_air';
+        const unsafe=id=>/lava|water|fire|magma|cactus|powder_snow|void|sand|gravel|tnt|portal/i.test(id);
+        laneSafe=feet.loaded&&head.loaded&&floor.loaded&&air(feet.id)&&air(head.id)&&floor.id&&!air(floor.id)&&!unsafe(floor.id);
+      }catch(_){}
+      if(!laneSafe)continue;
+      await guardFaceYaw(yaw,0);
+      try{await guardSprintBurst(angle===0?duration:650,true);}
+      catch(error){guardLog('تعذر تنفيذ اندفاع الهروب: '+error.message);}
       const [nextState,rows]=await Promise.all([guardState(),guardEntities()]);
-      const nextPos=guardVitals(nextState).pos;
-      const next=guardClosestCreeper(rows,nextPos);
-      if(!next){currentState=nextState;current=null;escaped=true;break;}
-      const nextDistance=guardDistance(nextPos,next.pos);
-      currentState=nextState;current=next;
+      const nextPos=guardVitals(nextState).pos,nextCreeper=guardClosestCreeper(rows,nextPos);
+      if(!nextCreeper){currentState=nextState;current=null;escaped=true;break;}
+      const nextDistance=guardDistance(nextPos,nextCreeper.pos);
+      currentState=nextState;current=nextCreeper;
       if(nextDistance>10.5){escaped=true;break;}
-      if(nextDistance>distance+0.45&&nextDistance>previousDistance+0.25){improved=true;previousDistance=nextDistance;break;}
+      if(nextDistance>distance+0.45&&nextDistance>previousDistance+0.25){
+        improved=true;previousDistance=nextDistance;break;
+      }
     }
     if(escaped)break;
     if(!improved){
-      const latest=guardVitals(currentState).pos;
-      const d=latest&&current?guardDistance(latest,current.pos):Infinity;
-      if(d<=5.5){
+      const latest=guardVitals(currentState).pos,d=latest&&current?guardDistance(latest,current.pos):Infinity;
+      if(d>=4.5&&d<=7.0){
         const barrier=await guardBuildCreeperBarrier(currentState,current,true);
-        if(barrier)guardLog('الحارس وضع حاجزًا طارئًا بين اللاعب والكريبر بعد تعذر الاندفاع.');
+        if(barrier)guardLog('لم يوجد ممر هروب واضح؛ وضع الحارس حاجزًا سريعًا من الشريط بعد الابتعاد.');
       }
     }
     previousDistance=guardDistance(guardVitals(currentState).pos,current&&current.pos);
   }
   const finalState=await guardState(),finalRows=await guardEntities(),finalPos=guardVitals(finalState).pos;
-  const still=guardClosestCreeper(finalRows,finalPos);
-  const finalDistance=still?guardDistance(finalPos,still.pos):Infinity;
+  const still=guardClosestCreeper(finalRows,finalPos),finalDistance=still?guardDistance(finalPos,still.pos):Infinity;
   if(!still||finalDistance>10.5){
     const barrier=still?await guardBuildCreeperBarrier(finalState,still,false):false;
     if(barrier)guardLog('بنى الحارس حاجزًا بعد إبعاد الكريبر لمسافة آمنة.');
@@ -2169,8 +2181,16 @@ const guardAttackVerified=async(mob,shield)=>{
       safetyGuardian.lastWeapon=held;safetyGuardian.lastAttackAt=Date.now();
     }
   }
-  const remaining=650-(Date.now()-safetyGuardian.lastAttackAt);
-  if(remaining>0){if(shield)await guardRaiseShield();await guardDelay(remaining);}
+  let remaining=650-(Date.now()-safetyGuardian.lastAttackAt);
+  while(remaining>0){
+    if(shield)await guardRaiseShield();
+    const wait=Math.min(120,remaining);
+    await guardDelay(wait);remaining-=wait;
+    const nearby=await guardEntities(),p=guardVitals(await guardState()).pos;
+    const urgentCreeper=guardClosestCreeper(nearby,p);
+    if(urgentCreeper&&guardDistance(p,urgentCreeper.pos)<=9)
+      return {hit:false,interrupt:'creeper',creeper:urgentCreeper,entity:target};
+  }
   await guardLookAt(target);
   if(shield&&!await guardRaiseShield())return {hit:false,error:'الشيلد لم يدخل حالة الصد الفعلية',entity:target};
   let aim;
@@ -2259,6 +2279,10 @@ const guardFightTarget=async(mob,state,mode)=>{
       return false;
     }
     const strike=await guardAttackVerified(target,shield);
+    if(strike.interrupt==='creeper'){
+      guardLog('تم قطع شحن السيف بسبب اقتراب كريبر؛ الهروب أولًا.');
+      return await guardHandleCreeper(strike.creeper,await guardState());
+    }
     if(strike.dead||!strike.entity){await guardReleaseShield();guardLog('أكد Starling انتهاء '+mob.type+' بعد الهجوم.');return true;}
     if(strike.damage){
       progress++;stalls=0;
@@ -2346,53 +2370,62 @@ const guardWaitForSkeletonShot=async(mob)=>{
   const shield=await guardEnsureShield();
   if(!shield){guardLog('لا يوجد شيلد لتوقيت هجوم السكيلتون؛ لن يندفع اللاعب تحت السهام.');return false;}
   await guardLookAt(mob);
-  await guardRaiseShield();
+  if(!await guardRaiseShield())return false;
   const first=await guardReadProjectiles();
   if(first===null){
-    guardLog('رصد السهم غير مدعوم في هذا الإصدار؛ صدّ محافظ لمدة 1.4 ثانية ثم محاولة ضربة واحدة.');
+    guardLog('رصد السهم غير مدعوم؛ إبقاء الشيلد مرفوعًا 1.4 ثانية قبل محاولة واحدة.');
     await guardDelay(1400);
     const after=guardVitals(await guardState());
-    if(v.hp!=null&&after.hp!=null&&after.hp<v.hp-0.1){await guardReleaseShield();return false;}
+    if(v.hp!=null&&after.hp!=null&&after.hp<v.hp-0.1){
+      safetyGuardian.keepShieldUp=true;
+      guardLog('وصل ضرر أثناء الصد؛ إلغاء الاندفاع مع إبقاء الشيلد.');
+      return false;
+    }
     return true;
   }
-  const initialHp=v.hp;
-  const deadline=Date.now()+4200;
+  const initialHp=v.hp,deadline=Date.now()+4200;
   let incoming=null;
   while(Date.now()<deadline&&!oreJob.cancel){
     state=await guardState();v=guardVitals(state);
     if(initialHp!=null&&v.hp!=null&&v.hp<initialHp-0.1){
-      await guardReleaseShield();
-      guardLog('وصل ضرر أثناء انتظار سهم السكيلتون؛ إلغاء التقدم والتحول للدفاع عن الصحة.');
+      safetyGuardian.keepShieldUp=true;
+      guardLog('وصل ضرر أثناء انتظار سهم السكيلتون؛ إبقاء الشيلد وإلغاء الهجوم.');
+      return false;
+    }
+    const nearby=await guardEntities(),creeper=guardClosestCreeper(nearby,v.pos);
+    if(creeper&&guardDistance(v.pos,creeper.pos)<=9){
+      guardLog('ظهر كريبر أثناء مواجهة السكيلتون؛ إيقاف القتال وتسليم الأولوية للهروب.');
       return false;
     }
     const projectiles=await guardReadProjectiles();
     if(projectiles===null){
-      guardLog('تعذر استمرار رصد الأسهم؛ رجوع مؤقت إلى توقيت الصد المحافظ.');
-      await guardDelay(900);
-      return true;
+      guardLog('تعذر استمرار رصد الأسهم؛ إبقاء الشيلد مع توقيت صد احتياطي.');
+      await guardDelay(900);return true;
     }
     incoming=guardIncomingArrow(projectiles,v.pos);
     if(incoming)break;
     await guardDelay(100);
   }
   if(!incoming){
-    await guardReleaseShield();
-    guardLog('لم يرصد الحارس سهمًا متجهًا للاعب خلال 4.2 ثانية؛ لن يندفع نحو السكيلتون، وسيعيد الفحص.');
+    safetyGuardian.keepShieldUp=true;
+    guardLog('لم يرصد سهمًا متجهًا للاعب خلال 4.2 ثانية؛ لن يندفع وسيبقي الشيلد مرفوعًا.');
     return false;
   }
   guardLog('رصد الحارس سهمًا متجهًا للاعب؛ يوجه الشيلد نحو مسار السهم ويبقيه مرفوعًا حتى يمر أو يتوقف.');
   await guardFaceProjectile(incoming.projectile,state);
-  await guardRaiseShield();
+  if(!await guardRaiseShield())return false;
   const arrowId=incoming.projectile.id;
   let resolved=false;
   for(let i=0;i<28&&!oreJob.cancel;i++){
     await guardDelay(90);
     state=await guardState();v=guardVitals(state);
     if(initialHp!=null&&v.hp!=null&&v.hp<initialHp-0.1){
-      await guardReleaseShield();
-      guardLog('انخفضت الصحة أثناء صد السهم؛ إلغاء الهجوم والدخول في وضع النجاة.');
+      safetyGuardian.keepShieldUp=true;
+      guardLog('انخفضت الصحة أثناء صد السهم؛ إبقاء الشيلد وإلغاء الهجوم.');
       return false;
     }
+    const nearby=await guardEntities(),creeper=guardClosestCreeper(nearby,v.pos);
+    if(creeper&&guardDistance(v.pos,creeper.pos)<=9)return false;
     const projectiles=await guardReadProjectiles();
     if(projectiles===null){resolved=true;break;}
     const arrow=projectiles.find(p=>p.id===arrowId)||projectiles.find(p=>guardArrowTrajectory(p,v.pos));
@@ -2400,13 +2433,12 @@ const guardWaitForSkeletonShot=async(mob)=>{
     const trajectory=guardArrowTrajectory(arrow,v.pos);
     if(!trajectory){resolved=true;break;}
     if(trajectory.eta<=0.12||trajectory.miss<0.35&&trajectory.distance<1.8){
-      await guardDelay(120);
-      resolved=true;break;
+      await guardDelay(120);resolved=true;break;
     }
   }
   if(!resolved){
-    await guardReleaseShield();
-    guardLog('السهم ظل في مسار خطر؛ الحارس لن يهاجم الآن وسيكرر الصد بدل المخاطرة.');
+    safetyGuardian.keepShieldUp=true;
+    guardLog('السهم ظل في مسار خطر؛ لن يهاجم الحارس وسيواصل الصد.');
     return false;
   }
   guardLog('انتهى مسار السهم المرصود؛ أصبح توقيت الاقتراب والهجوم آمنًا نسبيًا.');
