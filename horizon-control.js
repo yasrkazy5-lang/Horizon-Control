@@ -450,14 +450,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <div class="control-feedback" id="control-feedback" role="status" aria-live="polite">جاهز للتحكم — اضغط مطولًا على اتجاه للحركة المستمرة</div>
       </section>
       <section class="automation-panel" id="automation-panel" hidden aria-label="الأوتوماتيكيات">
-        <div class="diagnostic-box">
-          <div class="diagnostic-title">فحص Horizon وStarling الشامل</div>
-          <div class="automation-note">يفحص تشغيل الموقع وملف الاتصال ومصادقة Starling وقراءة status وstate وinventory والبحث التجريبي عن خام الفحم. لا ينفذ حركة أو تكسيرًا أو تغييرًا في العالم.</div>
-          <div class="diagnostic-actions"><button class="automation-action" id="diagnostic-run" type="button">اختبار شامل</button><button class="automation-action diagnostic-copy" id="diagnostic-copy" type="button" hidden>نسخ التقرير</button></div>
-          <div class="diagnostic-report" id="diagnostic-report" role="status" aria-live="polite">لم يبدأ الاختبار بعد.</div>
-        </div>
         <div class="automation-intro"><strong>جامع الخامات التلقائي</strong><span class="automation-note">حدد عدة خامات والكمية المطلوبة من كل خام، ثم ابدأ التعدين المتتابع.</span></div>
-        <div class="automation-note">يعمل على الخامات المكشوفة والقابلة للوصول حاليًا. الحفر تحت الأرض والحماية من الوحوش واللافا مرحلة لاحقة.</div>
+        <div class="automation-note">يختار أقرب خام يمكن الوصول إليه باستخدام مسار Starling العادي. لا يكسر عوائق الطريق عشوائيًا؛ إذا تعذر الوصول يتجاوز الهدف. الحفر تحت الأرض والحماية من الوحوش واللافا مرحلة لاحقة.</div>
         <div class="automation-note" style="margin:12px 0 8px">الخامات المتاحة</div>
         <div class="ore-grid" id="ore-grid">
           <div class="ore-option"><input type="checkbox" id="ore-coal_ore" value="coal_ore"><img src="/assets/minecraft/rendered/coal_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-coal_ore">خام الفحم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
@@ -480,9 +474,9 @@ const STUDIO_HTML = String.raw`<!doctype html>
           <div class="ore-option"><input type="checkbox" id="ore-nether_gold_ore" value="nether_gold_ore"><img src="/assets/minecraft/rendered/nether_gold_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-nether_gold_ore">خام ذهب النذر</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
           <div class="ore-option"><input type="checkbox" id="ore-ancient_debris" value="ancient_debris"><img src="/assets/minecraft/rendered/ancient_debris.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-ancient_debris">الحطام القديم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
         </div>
-        <div class="automation-actions"><button class="automation-action" id="ore-auto-start" type="button">بدء التعدين التلقائي</button><button class="automation-action" id="ore-auto-stop" type="button" disabled>إيقاف التعدين</button><button class="automation-action" id="ore-inspect" type="button">اختبار البحث والإنفنتوري</button><button class="automation-action" id="ore-path-inspect" type="button">فحص طريق الخام (بدون تكسير)</button><button class="automation-action diagnostic-copy" id="ore-path-copy" type="button" hidden>نسخ تقرير فحص الطريق</button><button class="automation-action" id="ore-practical" type="button">اختبار عملي للاعب والتعدين</button><button class="automation-action diagnostic-copy" id="ore-practical-copy" type="button" hidden>نسخ تقرير الاختبار</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
+        <div class="automation-actions"><button class="automation-action" id="ore-auto-start" type="button">بدء التعدين التلقائي</button><button class="automation-action" id="ore-auto-stop" type="button" disabled>إيقاف التعدين</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
         <div class="automation-progress"><span id="ore-progress"></span></div>
-        <div class="automation-log" id="ore-log" role="status" aria-live="polite">جاهز للفحص. اختر خامًا واحدًا ثم اضغط اختبار البحث والإنفنتوري.</div>
+        <div class="automation-log" id="ore-log" role="status" aria-live="polite">جاهز. حدد الخامات والكميات ثم ابدأ التعدين.</div>
       </section>
       <section class="player-showcase" aria-label="هوية اللاعب">
         <div class="player-showcase-info"><img class="player-showcase-face" id="my-player-face" alt="وجه سكن اللاعب" loading="lazy" decoding="async"><div><div class="player-showcase-name" id="my-player-name">بانتظار اسم اللاعب</div><div class="player-showcase-caption">سكن اللاعب المتصل</div></div></div>
@@ -1044,115 +1038,15 @@ const STUDIO_HTML = String.raw`<!doctype html>
         catch(error) { if (controlFeedback) controlFeedback.textContent = 'فشل التحكم: ' + error.message; }
       });
     });
-    const diagnosticRun=$('diagnostic-run');
-    const diagnosticCopy=$('diagnostic-copy');
-    const diagnosticReport=$('diagnostic-report');
-    let diagnosticText='';
-    diagnosticRun?.addEventListener('click',async()=>{
-      diagnosticRun.disabled=true;
-      diagnosticCopy.hidden=true;
-      diagnosticText='';
-      if(diagnosticReport)diagnosticReport.textContent='بدأ الفحص الشامل... انتظر حتى تنتهي كل الاختبارات.';
-      try{
-        const response=await fetch('/api/automation/diagnostics',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});
-        const result=await response.json();
-        if(!response.ok||!result.report)throw new Error(result.error||'تعذر استلام تقرير الاختبار');
-        diagnosticText=result.report.text;
-        if(diagnosticReport)diagnosticReport.textContent=diagnosticText;
-        diagnosticCopy.hidden=false;
-      }catch(error){
-        diagnosticText='HORIZON DIAGNOSTIC REPORT\nوقت التقرير: '+new Date().toISOString()+'\nالنتيجة: ERROR\nالسبب: '+error.message;
-        if(diagnosticReport)diagnosticReport.textContent=diagnosticText;
-        diagnosticCopy.hidden=false;
-      }finally{diagnosticRun.disabled=false;}
-    });
-    diagnosticCopy?.addEventListener('click',async()=>{
-      if(!diagnosticText)return;
-      try{
-        if(navigator.clipboard&&navigator.clipboard.writeText)await navigator.clipboard.writeText(diagnosticText);
-        else{
-          const area=document.createElement('textarea');area.value=diagnosticText;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();
-          const copied=document.execCommand('copy');area.remove();if(!copied)throw new Error('المتصفح منع النسخ');
-        }
-        diagnosticCopy.textContent='تم نسخ التقرير';
-        setTimeout(()=>{diagnosticCopy.textContent='نسخ التقرير';},1800);
-      }catch(error){diagnosticCopy.textContent='تعذر النسخ — حدّد التقرير وانسخه يدويًا';}
-    });
-    const pathInspectButton=$('ore-path-inspect');
-    let pathInspectReport='';
-    const pathInspectCopy=$('ore-path-copy');
-    pathInspectCopy?.addEventListener('click',async()=>{if(!pathInspectReport)return;try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(pathInspectReport);else{const area=document.createElement('textarea');area.value=pathInspectReport;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();const ok=document.execCommand('copy');area.remove();if(!ok)throw new Error('copy failed');}pathInspectCopy.textContent='تم النسخ';setTimeout(()=>{pathInspectCopy.textContent='نسخ تقرير فحص الطريق';},1600);}catch(_){pathInspectCopy.textContent='انسخ التقرير يدويًا من السجل';}});
-    pathInspectButton?.addEventListener('click',async()=>{
-      const selected=[...document.querySelectorAll('#ore-grid input[type="checkbox"]:checked')];
-      if(selected.length!==1){if($('ore-log'))$('ore-log').textContent='اختر خامًا واحدًا فقط لفحص الطريق.';return;}
-      pathInspectButton.disabled=true;pathInspectReport='';
-      if($('ore-log'))$('ore-log').textContent='يفحص البلوكات أمام الخام — لن يتم تكسير أي بلوك...';
-      try{
-        const response=await fetch('/api/automation/ores/path-inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ore:selected[0].value}),cache:'no-store'});
-        const result=await response.json();
-        pathInspectReport=result.report||JSON.stringify(result,null,2);
-        if($('ore-log'))$('ore-log').textContent=pathInspectReport;
-        pathInspectCopy.hidden=false;
-      }catch(error){
-        pathInspectReport='PATH INSPECTION ERROR\\n'+error.message;
-        if($('ore-log'))$('ore-log').textContent=pathInspectReport;
-        pathInspectCopy.hidden=false;
-      }finally{pathInspectButton.disabled=false;}
-    });
-    const practicalButton=$('ore-practical');
-    const practicalCopy=$('ore-practical-copy');
-    let practicalReport='';
-    practicalButton?.addEventListener('click',async()=>{
-      const selected=[...document.querySelectorAll('#ore-grid input[type="checkbox"]:checked')];
-      if(selected.length!==1){if($('ore-log'))$('ore-log').textContent='للاختبار العملي اختر خامًا واحدًا فقط.';return;}
-      practicalButton.disabled=true;practicalCopy.hidden=true;practicalReport='';
-      if($('ore-log'))$('ore-log').textContent='بدأ الاختبار العملي...';
-      try{
-        const response=await fetch('/api/automation/ores/practical-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ore:selected[0].value}),cache:'no-store'});
-        const result=await response.json();
-        practicalReport=result.report||('HORIZON PRACTICAL TEST\\n'+(result.error||'Unknown error'));
-        if($('ore-log'))$('ore-log').textContent=practicalReport;
-        practicalCopy.hidden=false;
-        const progress=$('ore-progress');if(progress)progress.style.width=(result.ok?'100%':'0%');
-      }catch(error){
-        practicalReport='HORIZON PRACTICAL TEST\\nالنتيجة: ERROR\\nالسبب: '+error.message;
-        if($('ore-log'))$('ore-log').textContent=practicalReport;
-        practicalCopy.hidden=false;
-      }finally{practicalButton.disabled=false;}
-    });
-    practicalCopy?.addEventListener('click',async()=>{
-      if(!practicalReport)return;
-      try{
-        if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(practicalReport);
-        else{const area=document.createElement('textarea');area.value=practicalReport;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();const ok=document.execCommand('copy');area.remove();if(!ok)throw new Error('copy failed');}
-        practicalCopy.textContent='تم النسخ';setTimeout(()=>{practicalCopy.textContent='نسخ تقرير الاختبار';},1600);
-      }catch(_){practicalCopy.textContent='انسخ التقرير يدويًا من السجل';}
-    });
     const autoStart=$('ore-auto-start'), autoStop=$('ore-auto-stop');
     let autoPoll=null;const autoLog=$('ore-log');
     const refreshOreJob=async()=>{try{const r=await fetch('/api/automation/ores/job',{cache:'no-store'});const j=await r.json();if(j.lines&&autoLog)autoLog.textContent=j.lines.join('\n');if(j.total>0){const bar=$('ore-progress');if(bar)bar.style.width=Math.min(100,Math.round(j.completed/j.total*100))+'%';}if(!j.running){if(autoPoll){clearInterval(autoPoll);autoPoll=null;}if(autoStart)autoStart.disabled=false;if(autoStop)autoStop.disabled=true;}}catch(_){}};
     autoStart?.addEventListener('click',async()=>{const selected=[...document.querySelectorAll('#ore-grid .ore-option')].filter(row=>row.querySelector('input[type="checkbox"]')?.checked).map(row=>({ore:row.querySelector('input[type="checkbox"]').value,quantity:Math.max(1,Math.min(999,Number(row.querySelector('input[type="number"]')?.value)||1))}));if(!selected.length){if(autoLog)autoLog.textContent='حدد خامًا واحدًا على الأقل.';return;}autoStart.disabled=true;autoStop.disabled=false;if(autoLog)autoLog.textContent='جارٍ بدء التعدين...';try{const r=await fetch('/api/automation/ores/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ores:selected})});const j=await r.json();if(!r.ok)throw new Error(j.error||'تعذر بدء التعدين');if(!autoPoll)autoPoll=setInterval(refreshOreJob,1000);await refreshOreJob();}catch(e){if(autoLog)autoLog.textContent='تعذر البدء: '+e.message;autoStart.disabled=false;autoStop.disabled=true;}});
     autoStop?.addEventListener('click',async()=>{autoStop.disabled=true;if(autoLog)autoLog.textContent+='\nطلب إيقاف التعدين...';try{await fetch('/api/automation/ores/stop',{method:'POST'});}catch(_){}await refreshOreJob();});
         const oreLog = $('ore-log');
-    const oreInspect = $('ore-inspect');
     $('ore-clear')?.addEventListener('click',()=>{
       document.querySelectorAll('#ore-grid input[type="checkbox"]').forEach(input=>input.checked=false);
       if(oreLog)oreLog.textContent='تم إلغاء تحديد الخامات.';
-    });
-    oreInspect?.addEventListener('click',async()=>{
-      const selected=[...document.querySelectorAll('#ore-grid input[type="checkbox"]:checked')];
-      if(selected.length!==1){if(oreLog)oreLog.textContent='اختر خامًا واحدًا فقط للاختبار حتى نتحقق من صيغة رد Starling.';return;}
-      const ore=selected[0].value;
-      oreInspect.disabled=true;
-      if(oreLog)oreLog.textContent='جارٍ طلب inventory ثم البحث عن '+ore+'...';
-      try{
-        const response=await fetch('/api/automation/ores/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ore})});
-        const result=await response.json();
-        if(!response.ok||!result.ok)throw new Error(result.error||'فشل الاختبار');
-        if(oreLog)oreLog.textContent='نتيجة الفحص — '+ore+'\n\nInventory raw:\n'+JSON.stringify(result.inventory,null,2)+'\n\nFind-block raw:\n'+JSON.stringify(result.findBlock,null,2)+'\n\nملاحظة: لم يتم تكسير أي بلوك.';
-        const progress=$('ore-progress');if(progress)progress.style.width='100%';
-      }catch(error){if(oreLog)oreLog.textContent='فشل الفحص: '+error.message+'\nلم يتم تنفيذ أي أمر تكسير.';}
-      finally{oreInspect.disabled=false;}
     });
     let polling = false;
     async function refreshStarling() {
@@ -1671,42 +1565,56 @@ const ranks={wooden:1,stone:2,copper:2,iron:3,diamond:4,netherite:5};
 try{const initial=await horizon.request('state',9000);if(String(initial.gamemode||initial.game_mode||'').toLowerCase()!=='survival')throw new Error('حوّل العالم إلى Survival قبل التعدين.');
 for(const task of ores){if(oreJob.cancel)break;const ore=task.ore,out='minecraft:'+ORE_OUTPUT_ITEMS[ore],wanted=task.quantity;let inv=await horizon.request('inventory',9000);const baseline=Number((inv.counts||{})[out]||0);oreJobLog('بدء '+ore+'؛ المطلوب '+wanted+' من '+out+'؛ الموجود '+baseline+'.');
 const tier=minTier(ore),pick=['netherite','diamond','iron','copper','stone','wooden'].find(t=>ranks[t]>=ranks[tier]&&Number((inv.counts||{})['minecraft:'+t+'_pickaxe']||0)>0);if(!pick){oreJobLog('تخطي '+ore+': لا توجد بيكاكس مناسبة '+tier+'.');continue;}await horizon.request('select minecraft:'+pick+'_pickaxe',9000);let failures=0,blocks=0;
-while(!oreJob.cancel&&Number((inv.counts||{})[out]||0)-baseline<wanted&&failures<3&&blocks<150){inv=await horizon.request('inventory',9000);const current=Number((inv.counts||{})[out]||0);if(current-baseline>=wanted)break;let found;try{found=await horizon.request('find-block minecraft:'+ore+' 32',12000);}catch(e){oreJobLog('تعذر البحث عن '+ore+': '+e.message);break;}const near=found&&Array.isArray(found.nearest)?found.nearest[0]:null;if(!near||!Array.isArray(near.pos)||near.pos.length!==3){oreJobLog('لا توجد خامات '+ore+' أخرى ضمن الكتل المحمّلة.');break;}const pos=near.pos.map(Number),range=Number(near.distance);if(!pos.every(Number.isFinite)||!Number.isFinite(range)||range>32){oreJobLog('إحداثيات أو مسافة الخام غير صالحة.');break;}
-const beforeState=await horizon.request('state',9000),from=beforeState.player&&beforeState.player.position;if(!Array.isArray(from)||from.length!==3){oreJobLog('تعذر قراءة موقع اللاعب.');break;}const d0=dist(from,pos);let to=from,d1=d0;
-if(d0>1.25&&d0<=16){
-const safePathBlocks=new Set(['stone','deepslate','cobblestone','cobbled_deepslate','granite','diorite','andesite','tuff','calcite','dirt','coarse_dirt','rooted_dirt','grass_block','podzol','mycelium','clay','netherrack','blackstone','basalt','end_stone','sandstone','red_sandstone','stone_bricks','mossy_cobblestone','oak_planks','spruce_planks','birch_planks','jungle_planks','acacia_planks','dark_oak_planks','mangrove_planks','cherry_planks','bamboo_planks','crimson_planks','warped_planks','oak_log','spruce_log','birch_log','jungle_log','acacia_log','dark_oak_log','mangrove_log','cherry_log','crimson_stem','warped_stem']);
-const seenPath=new Set();let pathBlocked=false,pathCleared=0;
-for(const height of [0.35,1.25]){
-const start=[Number(from[0]),Number(from[1])+height,Number(from[2])],end=[pos[0]+0.5,pos[1]+0.5,pos[2]+0.5],steps=Math.max(2,Math.ceil(d0*2));
-for(let si=1;si<steps;si++){
-if(oreJob.cancel)break;
-const t=si/steps,p=[0,1,2].map(axis=>Math.floor(start[axis]+(end[axis]-start[axis])*t)),key=p.join(',');
-if(seenPath.has(key)||(p[0]===pos[0]&&p[1]===pos[1]&&p[2]===pos[2]))continue;
-seenPath.add(key);
-if(p[0]===Math.floor(Number(from[0]))&&p[1]===Math.floor(Number(from[1]))&&p[2]===Math.floor(Number(from[2])))continue;
-let raw;try{raw=await horizon.request('block '+p[0]+' '+p[1]+' '+p[2],7000);}catch(e){oreJobLog('تعذر فحص عائق الطريق؛ إيقاف الحفر الآلي: '+e.message);pathBlocked=true;break;}
-const rawId=String(raw&&(raw.block||raw.state)||'').replace(/^minecraft:/,'');
-if(raw&&raw.loaded===false){oreJobLog('بلوك الطريق غير محمّل؛ لن يتم تكسيره.');pathBlocked=true;break;}
-if(!rawId||['air','cave_air','void_air'].includes(rawId))continue;
-const isOre=INSPECTABLE_ORES.has(rawId);
-if(!isOre&&!safePathBlocks.has(rawId)){oreJobLog('عائق غير مصنّف آمن ('+rawId+') عند '+p.join(',')+'؛ تم إيقاف المحاولة دون تكسيره.');pathBlocked=true;break;}
-if(pathCleared>=6){oreJobLog('تم بلوغ حد 6 عوائق في محاولة واحدة؛ أوقفنا الحفر للمراجعة.');pathBlocked=true;break;}
-try{
-await horizon.request('look-at block '+p[0]+' '+p[1]+' '+p[2],8000);
-const cleared=await horizon.request('break '+p[0]+' '+p[1]+' '+p[2]+' --timeout 8',11000);
-if(!cleared||cleared.ok!==true||cleared.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد إزالة العائق '+rawId+'؛ إيقاف المحاولة.');pathBlocked=true;break;}
-const verify=await horizon.request('block '+p[0]+' '+p[1]+' '+p[2],7000);
-const verifyId=String(verify&&(verify.block||verify.state)||'').replace(/^minecraft:/,'');
-if(!['air','cave_air','void_air'].includes(verifyId)){oreJobLog('العائق ما زال موجودًا بعد محاولة التكسير؛ إيقاف المحاولة.');pathBlocked=true;break;}
-pathCleared++;oreJobLog('أُزيل عائق آمن '+rawId+' عند '+p.join(',')+'.');
-}catch(e){oreJobLog('فشل إزالة عائق الطريق: '+e.message);pathBlocked=true;break;}
+while(!oreJob.cancel&&Number((inv.counts||{})[out]||0)-baseline<wanted&&failures<3&&blocks<150){inv=await horizon.request('inventory',9000);const current=Number((inv.counts||{})[out]||0);if(current-baseline>=wanted)break;let found;try{found=await horizon.request('find-block minecraft:'+ore+' 32',12000);}catch(e){oreJobLog('تعذر البحث عن '+ore+': '+e.message);break;}const beforeState=await horizon.request('state',9000),from=beforeState.player&&beforeState.player.position;
+if(!Array.isArray(from)||from.length!==3){oreJobLog('تعذر قراءة موقع اللاعب؛ إيقاف اختيار الطريق.');break;}
+const candidates=(Array.isArray(found.nearest)?found.nearest:[])
+  .filter(v=>v&&Array.isArray(v.pos)&&v.pos.length===3)
+  .map(v=>({pos:v.pos.map(Number)}))
+  .filter(v=>v.pos.every(Number.isFinite))
+  .map(v=>({...v,distance:dist(from,v.pos)}))
+  .filter(v=>Number.isFinite(v.distance)&&v.distance<=32)
+  .sort((a,b)=>a.distance-b.distance);
+if(!candidates.length){oreJobLog('Starling لم يرجع أهداف خام بإحداثيات صالحة.');break;}
+let pos=null,to=from,d0=Infinity,d1=Infinity;
+for(const candidate of candidates.slice(0,5)){
+  if(oreJob.cancel)break;
+  const candidateStart=await horizon.request('state',9000);
+  const candidateFrom=candidateStart.player&&candidateStart.player.position;
+  if(!Array.isArray(candidateFrom)||candidateFrom.length!==3){oreJobLog('تعذر تحديث موقع اللاعب أثناء تقييم الطريق.');break;}
+  const startDistance=dist(candidateFrom,candidate.pos);
+  let endPosition=candidateFrom,endDistance=startDistance;
+  if(startDistance>4.5){
+    try{
+      oreJobLog('تقييم أقرب خام عند '+candidate.pos.join(',')+'؛ المسافة '+startDistance.toFixed(1)+' بلوك.');
+      await horizon.request('goto '+candidate.pos[0]+' '+candidate.pos[1]+' '+candidate.pos[2]+' --near 1.5 --timeout 45',50000);
+    }catch(e){
+      oreJobLog('المسار العادي لم يصل إلى الهدف '+candidate.pos.join(',')+'؛ تجربة الخام التالي دون تكسير عوائق: '+e.message);
+      continue;
+    }
+    if(oreJob.cancel)break;
+    const afterMove=await horizon.request('state',9000);
+    endPosition=afterMove.player&&afterMove.player.position;
+    if(!Array.isArray(endPosition)||endPosition.length!==3){oreJobLog('تعذر التحقق من موقع اللاعب بعد الحركة.');break;}
+    endDistance=dist(endPosition,candidate.pos);
+    if(endDistance>=startDistance-0.2){
+      oreJobLog('المسار لم يقرّب اللاعب من هذا الخام؛ تم رفض الهدف وتجربة التالي.');
+      continue;
+    }
+  }
+  if(endDistance>4.5){
+    oreJobLog('الخام ما زال خارج مدى التكسير ('+endDistance.toFixed(1)+' بلوك)؛ لن نكسر أي بلوك للوصول إليه.');
+    continue;
+  }
+  pos=candidate.pos;to=endPosition;d0=startDistance;d1=endDistance;
+  oreJobLog('تم اختيار مسار قابل للوصول؛ المسافة الآن '+d1.toFixed(2)+' بلوك.');
+  break;
 }
-if(pathBlocked||oreJob.cancel)break;
-}
-if(pathBlocked){failures++;continue;}
 if(oreJob.cancel)break;
-if(pathCleared)oreJobLog('تمت إزالة '+pathCleared+' عوائق آمنة في مسار '+ore+'. إعادة محاولة الوصول الآن.');
-}if(d0>4.5){try{await horizon.request('goto '+pos[0]+' '+pos[1]+' '+pos[2]+' --near 1.0 --direct --timeout 45',50000);}catch(e){oreJobLog('تعذر الوصول إلى '+ore+'؛ تخطي الهدف دون حفر: '+e.message);failures++;continue;}if(oreJob.cancel)break;const moved=await horizon.request('state',9000);to=moved.player&&moved.player.position;if(!Array.isArray(to)||to.length!==3){oreJobLog('تعذر التحقق من موقع اللاعب.');break;}d1=dist(to,pos);if(d1>=d0-0.2){oreJobLog('الحركة لم تقرّب اللاعب؛ تخطي الخام.');failures++;continue;}}else{oreJobLog('اللاعب قريب من '+ore+'؛ تخطي الحركة والمسافة '+d0.toFixed(2)+' بلوك.');}if(d1>4.5){oreJobLog('الخام غير قابل للوصول دون حفر؛ تخطيه حاليًا.');failures++;continue;}
+if(!pos){
+  failures++;
+  oreJobLog('لم يتم العثور على مسار آمن وقابل للوصول بين أقرب 5 أهداف. لم يتم تكسير أي عائق عشوائي.');
+  continue;
+}
 await horizon.request('look-at block '+pos[0]+' '+pos[1]+' '+pos[2],9000);if(oreJob.cancel)break;let broken;try{broken=await horizon.request('break '+pos[0]+' '+pos[1]+' '+pos[2]+' --timeout 10',13000);}catch(e){oreJobLog('فشل التكسير: '+e.message);failures++;continue;}if(!broken||broken.ok!==true||broken.block!=='minecraft:air'){oreJobLog('Starling لم يؤكد كسر الخام؛ تخطيه.');failures++;continue;}blocks++;
 let after=await horizon.request('inventory',9000),gained=Number((after.counts||{})[out]||0)-current;if(gained<=0){const drops=(Array.isArray(broken.on_ground)?broken.on_ground:[]).filter(d=>d.item===out&&Array.isArray(d.pos)&&d.pos.length===3);for(const drop of drops.slice(0,5)){if(oreJob.cancel)break;const p=drop.pos.map(Number);if(p.every(Number.isFinite)){try{await horizon.request('goto '+p[0]+' '+p[1]+' '+p[2]+' --near 0.8 --timeout 12',14000);}catch(_){}}}after=await horizon.request('inventory',9000);gained=Number((after.counts||{})[out]||0)-current;}if(gained<=0){oreJobLog('كُسر الخام لكن لم تُجمع '+out+'؛ إيقاف هذا النوع لتجنب التكرار.');break;}failures=0;oreJob.completed=Math.min(oreJob.total,oreJob.completed+gained);oreJobLog('كسر '+ore+' وجمع '+gained+' من '+out+'؛ التقدم '+Math.min(wanted,Number((after.counts||{})[out]||0)-baseline)+'/'+wanted+'.');inv=after;
 }if(oreJob.cancel)break;const endInv=await horizon.request('inventory',9000),amount=Number((endInv.counts||{})[out]||0)-baseline;oreJobLog(amount>=wanted?'اكتملت كمية '+ore+'.':'انتهى الخام المتاح '+ore+': '+Math.max(0,amount)+'/'+wanted+'.');}
