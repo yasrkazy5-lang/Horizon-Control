@@ -356,7 +356,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
     }
 
   
-    .automation-panel{max-width:1100px;padding:20px;border:2px solid rgba(255,255,255,.9);border-radius:13px;background:rgba(247,250,251,.58)}
+    .automation-panel,.settings-panel{max-width:1100px;padding:20px;border:2px solid rgba(255,255,255,.9);border-radius:13px;background:rgba(247,250,251,.58)}
     .guardian-card{margin:0 0 16px;padding:12px;border:1px solid #8fa5a9;border-radius:10px;background:rgba(230,241,238,.82)}
     .guardian-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;flex-wrap:wrap}
     .guardian-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
@@ -400,7 +400,7 @@ const STUDIO_HTML = String.raw`<!doctype html>
       <button class="nav" data-view="automation" data-title="الأوتوماتيكيات" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/repeater.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الأوتوماتيكيات</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/crafting_table.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">البناء</span><span class="nav-status">قادمون</span></button>
       <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/iron_sword.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">القتال</span><span class="nav-status">قادمون</span></button>
-      <button class="nav" type="button" disabled><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone_torch.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الإعدادات</span><span class="nav-status">قادمون</span></button>
+      <button class="nav" data-view="settings" data-title="الإعدادات" type="button"><span class="nav-icon"><img src="/assets/minecraft/rendered/redstone_torch.webp" alt="" onerror="this.hidden=true"></span><span class="nav-label">الإعدادات</span></button>
     </aside>
     <button class="menu-toggle" id="menu-toggle" type="button" aria-label="فتح القائمة" aria-expanded="false">☰</button>
     <div class="menu-backdrop" id="menu-backdrop" aria-hidden="true"></div>
@@ -460,11 +460,6 @@ const STUDIO_HTML = String.raw`<!doctype html>
       </section>
       <section class="automation-panel" id="automation-panel" hidden aria-label="الأوتوماتيكيات">
         <div class="automation-intro"><strong>جامع الخامات التلقائي</strong><span class="automation-note">حدد عدة خامات والكمية المطلوبة من كل خام، ثم ابدأ التعدين المتتابع.</span></div>
-        <section class="guardian-card" aria-label="الحماية الذاتية الدائمة">
-          <div class="guardian-top"><strong>نظام الحماية</strong><div class="guardian-controls"><span id="guardian-state">متوقفة</span><button type="button" class="guardian-toggle" id="guardian-toggle" data-enabled="0">تشغيل الحماية</button></div></div>
-          <div class="automation-note" id="guardian-detail">متوقفة افتراضيًا. شغّلها يدويًا لمراقبة الصحة والجوع واللافا والمخلوقات حتى عند توقف التعدين.</div>
-          <div class="guardian-log" id="guardian-log" aria-live="polite">بانتظار اتصال Starling...</div>
-        </section>
         <div class="automation-note">يختار الخام الأقرب، ويجرب نقاط وقوف متعددة. يمكنه إزالة عدة بلوكات طبيعية عادية للوصول إليه بعد فحص السقف والجوار؛ يتجنب اللافا والماء والرمال والحصى والبلوكات الخطرة، ولا يكسر حاويات أو بلوكات مجهولة.</div>
         <div class="automation-note" style="margin:12px 0 8px">الخامات المتاحة</div>
         <div class="ore-grid" id="ore-grid">
@@ -491,6 +486,14 @@ const STUDIO_HTML = String.raw`<!doctype html>
         <div class="automation-actions"><button class="automation-action" id="ore-auto-start" type="button">بدء التعدين التلقائي</button><button class="automation-action" id="ore-auto-stop" type="button" disabled>إيقاف التعدين</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
         <div class="automation-progress"><span id="ore-progress"></span></div>
         <div class="automation-log" id="ore-log" role="status" aria-live="polite">جاهز. حدد الخامات والكميات ثم ابدأ التعدين.</div>
+      </section>
+      <section class="settings-panel" id="settings-panel" hidden aria-label="الإعدادات">
+        <div class="automation-intro"><strong>الإعدادات</strong><span class="automation-note">إعدادات Horizon Control الأساسية.</span></div>
+        <section class="guardian-card" aria-label="مجموعة الحماية">
+          <div class="guardian-top"><strong>نظام الحماية</strong><div class="guardian-controls"><span id="guardian-state">متوقفة</span><button type="button" class="guardian-toggle" id="guardian-toggle" data-enabled="0">تشغيل الحماية</button></div></div>
+          <div class="automation-note" id="guardian-detail">متوقفة افتراضيًا. شغّلها يدويًا لمراقبة الصحة والجوع واللافا والمخلوقات حتى عند توقف التعدين.</div>
+          <div class="guardian-log" id="guardian-log" aria-live="polite">بانتظار اتصال Starling...</div>
+        </section>
       </section>
       <section class="player-showcase" aria-label="هوية اللاعب">
         <div class="player-showcase-info"><img class="player-showcase-face" id="my-player-face" alt="وجه سكن اللاعب" loading="lazy" decoding="async"><div><div class="player-showcase-name" id="my-player-name">بانتظار اسم اللاعب</div><div class="player-showcase-caption">سكن اللاعب المتصل</div></div></div>
@@ -576,11 +579,14 @@ const STUDIO_HTML = String.raw`<!doctype html>
         if (titleNode) titleNode.textContent = title;
         const controlView = button.dataset.view === 'control';
         const automationView = button.dataset.view === 'automation';
-        document.querySelectorAll('.player-showcase,.info-grid,.extra-info,.inventory-panel,.main > .footer').forEach(node => { node.hidden = controlView || automationView; });
+        const settingsView = button.dataset.view === 'settings';
+        document.querySelectorAll('.player-showcase,.info-grid,.extra-info,.inventory-panel,.main > .footer').forEach(node => { node.hidden = controlView || automationView || settingsView; });
         const controlPanel = document.getElementById('control-panel');
         const automationPanel = document.getElementById('automation-panel');
+        const settingsPanel = document.getElementById('settings-panel');
         if (controlPanel) controlPanel.hidden = !controlView;
         if (automationPanel) automationPanel.hidden = !automationView;
+        if (settingsPanel) settingsPanel.hidden = !settingsView;
         setMenuOpen(false);
       });
     });
