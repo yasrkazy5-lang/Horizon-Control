@@ -2876,7 +2876,7 @@ app.post('/api/automation/ores/guardian-test',async(_req,res)=>{
   const checks=[],started=Date.now();
   const add=(name,ok,detail)=>checks.push({name,ok,detail});
   try{
-    const state=await horizon.request('state',9000);
+    const state=guardUnwrap(await horizon.request('state',9000));
     const player=state&&(state.player||state);
     const pos=player&&(player.position||player.pos);
     const connected=Boolean(player&&Array.isArray(pos)&&pos.length===3&&pos.every(v=>Number.isFinite(Number(v))));
@@ -2884,7 +2884,7 @@ app.post('/api/automation/ores/guardian-test',async(_req,res)=>{
     if(!connected)throw new Error('Starling لم يرجع موقع اللاعب بشكل صالح.');
     add('التعدين يعمل',Boolean(oreJob.running),{running:oreJob.running,completed:oreJob.completed,total:oreJob.total});
     add('الحماية مفعّلة',Boolean(safetyGuardian.enabled),{enabled:safetyGuardian.enabled,phase:safetyGuardian.phase,danger:safetyGuardian.dangerActive});
-    const inv=await horizon.request('inventory',9000);
+    const inv=guardUnwrap(await horizon.request('inventory',9000));
     const counts=inv&&(inv.counts||inv.item_counts||inv.items_count)||{};
     const names=['netherite_pickaxe','diamond_pickaxe','iron_pickaxe','copper_pickaxe','stone_pickaxe','wooden_pickaxe'];
     const available=names.filter(name=>Number(counts['minecraft:'+name]??counts[name]??0)>0);
