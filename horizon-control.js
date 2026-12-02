@@ -483,7 +483,8 @@ const STUDIO_HTML = String.raw`<!doctype html>
           <div class="ore-option"><input type="checkbox" id="ore-nether_gold_ore" value="nether_gold_ore"><img src="/assets/minecraft/rendered/nether_gold_ore.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-nether_gold_ore">خام ذهب النذر</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
           <div class="ore-option"><input type="checkbox" id="ore-ancient_debris" value="ancient_debris"><img src="/assets/minecraft/rendered/ancient_debris.webp" alt="" loading="lazy" onerror="this.hidden=true"><label for="ore-ancient_debris">الحطام القديم</label><input type="number" min="1" max="999" value="16" aria-label="الكمية المطلوبة"></div>
         </div>
-        <div class="automation-actions"><button class="automation-action" id="ore-auto-start" type="button">بدء التعدين التلقائي</button><button class="automation-action" id="ore-auto-stop" type="button" disabled>إيقاف التعدين</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button></div>
+        <div class="automation-actions"><button class="automation-action" id="ore-auto-start" type="button">بدء التعدين التلقائي</button><button class="automation-action" id="ore-auto-stop" type="button" disabled>إيقاف التعدين</button><button class="automation-action" id="ore-clear" type="button">إلغاء التحديد</button><button class="automation-action" id="guardian-mining-test" type="button">اختبار التعدين + الحماية</button></div>
+        <div class="diagnostic-report" id="guardian-mining-report" hidden aria-live="polite">لم يتم تشغيل الاختبار بعد.</div>
         <div class="automation-progress"><span id="ore-progress"></span></div>
         <div class="automation-log" id="ore-log" role="status" aria-live="polite">جاهز. حدد الخامات والكميات ثم ابدأ التعدين.</div>
       </section>
@@ -1067,6 +1068,18 @@ const STUDIO_HTML = String.raw`<!doctype html>
     $('ore-clear')?.addEventListener('click',()=>{
       document.querySelectorAll('#ore-grid input[type="checkbox"]').forEach(input=>input.checked=false);
       if(oreLog)oreLog.textContent='تم إلغاء تحديد الخامات.';
+    });
+    const guardianMiningTest=$('guardian-mining-test'),guardianMiningReport=$('guardian-mining-report');
+    guardianMiningTest?.addEventListener('click',async()=>{
+      guardianMiningTest.disabled=true;
+      if(guardianMiningReport){guardianMiningReport.hidden=false;guardianMiningReport.textContent='جارٍ فحص اتصال Starling والتعدين والحماية...';}
+      try{
+        const response=await fetch('/api/automation/ores/guardian-test',{method:'POST',cache:'no-store'});
+        const result=await response.json();
+        if(guardianMiningReport)guardianMiningReport.textContent=result.report||result.error||'انتهى الاختبار دون تقرير.';
+      }catch(error){
+        if(guardianMiningReport)guardianMiningReport.textContent='تعذر تشغيل الاختبار: '+error.message;
+      }finally{guardianMiningTest.disabled=false;}
     });
     let polling = false;
     async function refreshStarling() {
@@ -2859,6 +2872,46 @@ app.post('/api/security/disable',async(_req,res)=>{
 });
 
 app.get('/api/automation/ores/job',(_req,res)=>res.json({running:oreJob.running,lines:oreJob.lines,completed:oreJob.completed,total:oreJob.total,started_at:oreJob.started_at,finished_at:oreJob.finished_at}));
+app.post('/api/automation/ores/guardian-test',async(_req,res)=>{
+  const checks=[],started=Date.now();
+  const add=(name,ok,detail)=>checks.push({name,ok,detail});
+  try{
+    const state=await horizon.request('state',9000);
+    const player=state&&(state.player||state);
+    const pos=player&&(player.position||player.pos);
+    const connected=Boolean(player&&Array.isArray(pos)&&pos.length===3&&pos.every(v=>Number.isFinite(Number(v))));
+    add('اتصال Starling وقراءة اللاعب',connected,{screen:state&&state.screen,position:pos||null});
+    if(!connected)throw new Error('Starling لم يرجع موقع اللاعب بشكل صالح.');
+    add('التعدين يعمل',Boolean(oreJob.running),{running:oreJob.running,completed:oreJob.completed,total:oreJob.total});
+    add('الحماية مفعّلة',Boolean(safetyGuardian.enabled),{enabled:safetyGuardian.enabled,phase:safetyGuardian.phase,danger:safetyGuardian.dangerActive});
+    const inv=await horizon.request('inventory',9000);
+    const counts=inv&&(inv.counts||inv.item_counts||inv.items_count)||{};
+    const names=['netherite_pickaxe','diamond_pickaxe','iron_pickaxe','copper_pickaxe','stone_pickaxe','wooden_pickaxe'];
+    const available=names.filter(name=>Number(counts['minecraft:'+name]??counts[name]??0)>0);
+    const rows=guardInventoryLists(inv||{});
+    const selected=Number(inv&&(inv.selected??inv.selected_slot??inv.selectedSlot));
+    let active=null;
+    if(Number.isFinite(selected)){
+      const slot=selected>=1&&selected<=9?selected-1:selected;
+      const stack=rows.hot.find(x=>Number(x.slot)===slot);
+      if(stack)active=guardItemId(stack);
+    }
+    add('وجود بيكاكس في الإنفنتوري',available.length>0,{available,selected_slot:Number.isFinite(selected)?selected:null,selected_item:active});
+    if(!available.length)throw new Error('لا توجد بيكاكس في الإنفنتوري.');
+    const passed=checks.filter(x=>x.ok).length;
+    const all=checks.every(x=>x.ok);
+    const report=['HORIZON CONTROL — MINING + GUARDIAN CHECK','Generated: '+new Date().toISOString(),'Overall: '+(all?'PASS':'CHECK REQUIRED'),'Checks: '+passed+'/'+checks.length,'',
+      ...checks.map((x,i)=>(i+1)+'. '+x.name+' — '+(x.ok?'PASS':'FAIL')+'\n'+JSON.stringify(x.detail)),
+      '','Safety: فحص قراءة فقط؛ لم يتم تحريك اللاعب أو كسر أو وضع أي بلوك.'];
+    res.status(all?200:409).json({ok:all,report:report.join('\n'),checks,elapsed_ms:Date.now()-started});
+  }catch(error){
+    add('سبب التوقف',false,error.message);
+    const report=['HORIZON CONTROL — MINING + GUARDIAN CHECK','Generated: '+new Date().toISOString(),'Overall: FAILED','',
+      ...checks.map((x,i)=>(i+1)+'. '+x.name+' — '+(x.ok?'PASS':'FAIL')+'\n'+JSON.stringify(x.detail)),
+      '','Safety: فحص قراءة فقط؛ لم يتم تحريك اللاعب أو كسر أو وضع أي بلوك.'].join('\n');
+    res.status(503).json({ok:false,error:error.message,report,checks,elapsed_ms:Date.now()-started});
+  }
+});
 app.post('/api/automation/ores/stop',async(_req,res)=>{if(!oreJob.running)return res.json({ok:true,running:false});oreJob.cancel=true;try{await horizon.request('stop',5000);}catch(_){}try{await horizon.request('release',5000);}catch(_){}oreJobLog('تم طلب الإيقاف وتحرير أزرار التحكم.');res.json({ok:true,stopping:true});});
 app.post('/api/automation/ores/start',async(req,res)=>{
 if(oreJob.running)return res.status(409).json({ok:false,error:'التعدين يعمل بالفعل.'});
